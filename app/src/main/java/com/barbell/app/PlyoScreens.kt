@@ -267,6 +267,7 @@ private fun LibraryCard(
                     modifier = Modifier.semantics { contentDescription = "Add $name" },
                 )
             }
+            PlyoAnimation(exercise, autoplay = false)
             PlyoInstructions(exercise)
         }
     }
@@ -309,6 +310,7 @@ fun PlyoWorkoutScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PlyoLine(log.exercise, log.sets.size, log.amount)
+                    PlyoAnimation(log.exercise, autoplay = true)
                     PlyoInstructions(log.exercise)
                     SetButtons(log.exercise.label, log.sets) { onTapSet(log.exercise, it) }
                 }

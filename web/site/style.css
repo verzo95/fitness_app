@@ -164,6 +164,79 @@ button.danger {
   color: var(--error);
 }
 
+button.figure {
+  position: relative;
+  padding: 4px 0 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--background);
+}
+
+button.figure:active {
+  opacity: 1;
+}
+
+.figure svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.figure polyline {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.figure .far {
+  stroke: var(--outline);
+}
+
+.figure .arm {
+  stroke: var(--primary);
+}
+
+.figure .head {
+  fill: var(--text);
+}
+
+.figure .prop {
+  fill: var(--container);
+  stroke: var(--primary);
+}
+
+.figure .ground {
+  stroke: var(--outline);
+  stroke-width: 1.5;
+}
+
+.figure .line {
+  fill: var(--primary);
+}
+
+.figure .stripes {
+  stroke: var(--primary);
+  stroke-width: 4;
+}
+
+.figure .rope {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}
+
+.figure .play {
+  position: absolute;
+  right: 12px;
+  bottom: 20px;
+  color: var(--primary);
+}
+
+.figure.playing .play {
+  visibility: hidden;
+}
+
 .sets,
 .chips,
 .buttons {

@@ -19,6 +19,9 @@ android {
         compose = true
     }
 
+    // The movements of the plyometric figures, shared with the web version.
+    sourceSets["main"].assets.directories.add("../web/site/moves")
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

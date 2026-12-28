@@ -35,6 +35,34 @@ class PlyoTest {
     }
 
     @Test
+    fun figuresStayInOnePieceAndAboveTheGround() {
+        val moves = decodePlyoMoves(File("../web/site/moves/plyo-moves.json").readText())
+        assertEquals(PlyoExercise.entries.toSet(), moves.keys)
+        moves.forEach { (exercise, move) ->
+            if (move.rise == 0.0) assertEquals(exercise.name, 0.0, move.travel % MARK_SPACING, 0.0)
+            for (i in 0..200) {
+                val where = "$exercise at $i"
+                val figure = move.figureAt(move.roundTime * i / 200)
+                listOf(figure.nearLeg, figure.farLeg).forEach { (hip, _, ankle, toe) ->
+                    // The web tests also look at boxes and stairs.
+                    if (move.rise == 0.0) {
+                        listOf(ankle, toe).forEach { assertTrue(where, it.y - move.slope * it.x > SOLE - 0.2) }
+                    }
+                    assertTrue(where, Math.hypot(hip.x - ankle.x, hip.y - ankle.y) < 64.5)
+                }
+                assertTrue(where, figure.head.y + HEAD_RADIUS <= move.height)
+            }
+            // The next round starts where this one ends.
+            if (move.cut) return@forEach
+            val end = move.figureAt(move.roundTime - 1e-6)
+            val start = move.figureAt(0.0)
+            (end.nearLeg + end.farLeg + end.nearArm + end.farArm)
+                .zip(start.nearLeg + start.farLeg + start.nearArm + start.farArm)
+                .forEach { (a, b) -> assertEquals(exercise.name, 0.0, Math.hypot(a.x - b.x, a.y - b.y), 0.01) }
+        }
+    }
+
+    @Test
     fun trainingsAlternateAndSkipAnEmptyOne() {
         assertNull(AppState().plyo.nextDay)
         assertEquals(AppState(), AppState().withPlyo { start() })

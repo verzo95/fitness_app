@@ -1,5 +1,6 @@
 import * as L from '../site/logic.js';
 import { PLYO_EXERCISES, PLYO_GROUPS, PLYO_LEVELS, PLYO_UNITS } from '../site/plyo-exercises.js';
+import { figureAt, HEAD_RADIUS, MARK_SPACING, roundTime, SOLE } from '../site/plyo-figure.js';
 
 const tests = {};
 const same = (actual, expected) => {
@@ -189,6 +190,46 @@ tests['files from before plyometrics load and wrong ones are refused'] = () => {
   same(L.decodeState(JSON.stringify(old)), start);
   for (const change of [{ plans: { A: ['NOPE'], B: [] } }, { doses: { A_SKIP: { sets: 3, amount: 9999 } } }, { next: 'C' }]) {
     throws(() => L.decodeState(JSON.stringify(L.withPlyo(plyo, change))));
+  }
+};
+
+const moves = await (await fetch('../site/moves/plyo-moves.json')).json();
+tests['figures keep their feet on the ground and their legs in one piece'] = () => {
+  same(Object.keys(moves), Object.keys(PLYO_EXERCISES));
+  const problems = new Set();
+  for (const [name, move] of Object.entries(moves)) {
+    if (!move.rise) same([name, (move.travel ?? 0) % MARK_SPACING], [name, 0]);
+    /** How high the ground or what stands on it is, at a place on the screen. */
+    const floor = (figure, x) => {
+      const world = x + figure.camera;
+      if (move.rise) return Math.floor(world / move.travel) * move.rise - figure.cameraY;
+      const inRound = move.travel ? ((world % move.travel) + move.travel) % move.travel : world;
+      const box = move.boxes?.find((b) => inRound > b.x + 1 && inRound < b.x + b.width - 1);
+      return box?.height ?? (move.slope ?? 0) * x;
+    };
+    for (let i = 0; i <= 200; i++) {
+      const at = ((roundTime(move) * i) / 200) * 0.99999;
+      const f = figureAt(move, at);
+      const report = (what) => problems.add(`${name} at ${at.toFixed(2)}: ${what}`);
+      for (const side of ['near', 'far']) {
+        const [hip, , ankle, toe] = f[`${side}Leg`];
+        const under = Math.min(...[ankle, toe].map(([x, y]) => y - floor(f, x) - SOLE));
+        if (under < -1) report(`${side} foot ${-under.toFixed(1)} too low`);
+        const length = Math.hypot(hip[0] - ankle[0], hip[1] - ankle[1]);
+        if (length > 64.5) report(`${side} leg ${length.toFixed(1)} long`);
+      }
+      const highest = Math.max(f.head[1] + HEAD_RADIUS, f.nearArm[2][1] + 3, f.farArm[2][1] + 3);
+      if (highest > move.height) report(`needs ${highest.toFixed(0)} height`);
+    }
+  }
+  if (problems.size > 0) throw new Error([...problems].join('\n  '));
+};
+tests['figures repeat without a jump'] = () => {
+  for (const move of Object.values(moves).filter((m) => !m.cut)) {
+    const [end, start] = [roundTime(move) - 1e-6, 0].map((t) => figureAt(move, t));
+    for (const part of ['torso', 'nearLeg', 'farLeg', 'nearArm', 'farArm']) {
+      same(end[part].flat().map((n) => Math.round(n * 10) + 0), start[part].flat().map((n) => Math.round(n * 10) + 0));
+    }
   }
 };
 

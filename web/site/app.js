@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import { PLYO_EXERCISES, PLYO_GROUPS, PLYO_LEVELS, PLYO_UNITS } from './plyo-exercises.js';
+import { createFigure } from './plyo-figure.js';
 
 const STORAGE_KEY = 'barbell-state';
 const app = document.getElementById('app');
@@ -46,6 +47,7 @@ function update(newState) {
 
 function goTo(name) {
   screen = name;
+  figures.clear();
   render();
   window.scrollTo(0, 0);
 }
@@ -96,6 +98,61 @@ function plyoLine(exercise, sets, amount) {
 function plyoInstructions(exercise) {
   const { how, needs } = PLYO_EXERCISES[exercise];
   return [h('p', { class: 'small' }, how), needs && h('p', { class: 'small muted' }, `You need ${needs}.`)];
+}
+
+let moves = {}; // How the figures move.
+const figures = new Map(); // The figures on this screen by exercise, kept when the screen is drawn again.
+let lastFrame = null;
+
+/** A moving figure that shows the exercise. Tapping it starts or stops it. */
+function plyoFigure(exercise, autoplay) {
+  const move = moves[exercise];
+  if (!move) return null;
+  if (!figures.has(exercise)) {
+    const playing = autoplay && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    figures.set(exercise, { playing, seconds: move.still });
+  }
+  const figure = figures.get(exercise);
+  const { root, draw } = createFigure(move);
+  const { label } = PLYO_EXERCISES[exercise];
+  const element = button(
+    [root, h('span', { class: 'play', 'aria-hidden': 'true' }, '▶')],
+    () => {
+      figure.playing = !figure.playing;
+      show();
+      playFigures();
+    },
+    { id: `figure-${exercise}` },
+  );
+  const show = () => {
+    element.classList.toggle('playing', figure.playing);
+    element.setAttribute('aria-label', `${figure.playing ? 'Pause' : 'Play'} ${label} animation`);
+  };
+  element.classList.add('figure');
+  Object.assign(figure, { element, draw });
+  show();
+  draw(figure.seconds);
+  playFigures();
+  return element;
+}
+
+function playFigures() {
+  if (lastFrame !== null) return;
+  lastFrame = performance.now();
+  requestAnimationFrame(moveFigures);
+}
+
+/** Runs before every screen refresh, as long as a figure is playing. */
+function moveFigures(now) {
+  const playing = [...figures.values()].filter((f) => f.playing && f.element.isConnected);
+  // Continues where it was after the app was in the background.
+  const passed = Math.min(Math.max(now - lastFrame, 0), 100) / 1000;
+  for (const figure of playing) {
+    figure.seconds += passed;
+    figure.draw(figure.seconds);
+  }
+  lastFrame = playing.length > 0 ? now : null;
+  if (playing.length > 0) requestAnimationFrame(moveFigures);
 }
 
 /** How long the whole training takes. */
@@ -213,6 +270,7 @@ const screens = {
           'section',
           { class: 'card' },
           plyoLine(log.exercise, log.sets.length, log.amount),
+          plyoFigure(log.exercise, true),
           plyoInstructions(log.exercise),
           h(
             'div',
@@ -369,6 +427,7 @@ const screens = {
                   }),
                 ),
               ),
+              plyoFigure(exercise, false),
               plyoInstructions(exercise),
             );
           }),
@@ -814,3 +873,11 @@ window.addEventListener('storage', (event) => {
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js');
 render();
+// The app works without the figures, so they don't hold it up.
+fetch('moves/plyo-moves.json')
+  .then((response) => response.json())
+  .then((loaded) => {
+    moves = loaded;
+    if (screen === 'plyoLibrary' || screen === 'plyoWorkout') render();
+  })
+  .catch(() => {});

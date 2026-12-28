@@ -233,6 +233,9 @@ class ScreensTest {
         rule.onNodeWithText("Choose exercises").performScrollTo().performClick()
         click("Add exercises")
         screenshot("plyo-library")
+        rule.onNodeWithContentDescription("Play Pogo jumps animation").performClick()
+        rule.onNodeWithContentDescription("Pause Pogo jumps animation").performClick()
+        rule.onNodeWithContentDescription("Play Pogo jumps animation").assertIsDisplayed()
         add("Pogo jumps")
         add("A-skip")
         rule.onNodeWithText("Plyo A (2)").assertIsDisplayed()
@@ -270,6 +273,22 @@ class ScreensTest {
         rule.onNodeWithText("Training A").performScrollTo().assertIsDisplayed()
         assertEquals(0, saved().history.size)
         assertEquals(PlyoDay.A, saved().plyo.history.single().day)
+    }
+
+    @Test
+    fun plyoFiguresPlayDuringTheTraining() {
+        fun add(name: String) {
+            rule.onNodeWithTag("library").performScrollToNode(hasContentDescription("Add $name"))
+            rule.onNodeWithContentDescription("Add $name").performClick()
+        }
+        rule.onNodeWithText("Choose exercises").performScrollTo().performClick()
+        click("Add exercises")
+        listOf("Box jumps", "Skater jumps", "Power bounds").forEach(::add)
+        click("Done")
+        click("Done")
+        rule.onNodeWithText("Start Plyo A").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Pause Skater jumps animation").assertIsDisplayed()
+        screenshot("plyo-figures")
     }
 
     @Test
