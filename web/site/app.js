@@ -50,6 +50,7 @@ function goTo(name) {
   figures.clear();
   render();
   window.scrollTo(0, 0);
+  showNewVersion();
 }
 
 // ---------- Building blocks ----------
@@ -861,6 +862,36 @@ function keepScreenOn(on) {
 restClose.addEventListener('click', () => update(L.stopRest(state)));
 setInterval(() => state.restEndsAt !== null && updateRest(), 250);
 
+// ---------- New versions ----------
+
+let newVersion = false;
+
+/** Looks for a new version at the start, and every time you come back to the app. */
+async function keepUpToDate() {
+  const workers = navigator.serviceWorker;
+  if (!workers) return;
+  // The first time there is no older version to replace.
+  if (workers.controller) {
+    workers.addEventListener('controllerchange', () => {
+      newVersion = true;
+      showNewVersion();
+    });
+  }
+  try {
+    const registration = await workers.register('sw.js');
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => {});
+    });
+  } catch {
+    // Without internet it's tried again next time.
+  }
+}
+
+/** Starts the new version, but only on the home screen, so it never interrupts you. */
+function showNewVersion() {
+  if (newVersion && screen === 'home' && !dialog.open && state.restEndsAt === null) location.reload();
+}
+
 // ---------- Start ----------
 
 // Keeps two open windows from overwriting each other's changes.
@@ -871,7 +902,7 @@ window.addEventListener('storage', (event) => {
 });
 
 navigator.storage?.persist?.();
-navigator.serviceWorker?.register('sw.js');
+keepUpToDate();
 render();
 // The app works without the figures, so they don't hold it up.
 fetch('moves/plyo-moves.json')

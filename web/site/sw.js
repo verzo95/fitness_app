@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone, so it also opens without internet.
 // Raise the number with every change to the site. Otherwise phones keep the old version.
-const CACHE = 'barbell-5';
+const CACHE = 'barbell-6';
 const FILES = [
   './',
   'app.js',
