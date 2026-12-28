@@ -23,12 +23,12 @@ class PlyoTest {
     @Test
     fun webVersionHasTheSameExercises() {
         val js = File("../web/site/plyo-exercises.js").readText()
-        val web = Regex("""^  (\w+): \{\n    label: '(.*)', group: '(\w+)', level: '(\w+)', sets: (\d+), amount: (\d+), unit: '(\w+)',\n(?:    needs: '(.*)',\n)?    how: '(.*)',""", RegexOption.MULTILINE)
+        val web = Regex("""^  (\w+): \{\n    label: '(.*)', group: '(\w+)', level: '(\w+)', sets: (\d+), amount: (\d+), unit: '(\w+)', seconds: ([\d.]+),\n(?:    needs: '(.*)',\n)?    how: '(.*)',""", RegexOption.MULTILINE)
             .findAll(js.replace("\r\n", "\n")).map { it.groupValues.drop(1) }.toList()
         val android = PlyoExercise.entries.map {
             listOf(
                 it.name, it.label, it.group.name, it.level.name, "${it.defaultSets}", "${it.defaultAmount}",
-                it.unit.name, it.needs.orEmpty(), it.how,
+                it.unit.name, "${it.secondsEach}".removeSuffix(".0"), it.needs.orEmpty(), it.how,
             )
         }
         assertEquals(android, web)
@@ -53,6 +53,21 @@ class PlyoTest {
         assertEquals(SetResult.DONE, state.plyo.active!!.exercises[1].sets[0])
         assertEquals(5, state.plyo.active!!.pendingSets)
         assertEquals(chosen, state.discardPlyo())
+    }
+
+    @Test
+    fun timeIsEstimatedFromSetsRepsAndRest() {
+        assertEquals(10, setSeconds(PlyoExercise.POGO_JUMPS, 20))
+        assertEquals(24, setSeconds(PlyoExercise.SKATER_JUMPS, 8)) // Per leg, so 16 jumps.
+        // Pogo jumps 3 × (10 + 10 + 90) and A-skip 3 × (12 + 10 + 90), without the last rest.
+        assertEquals(330, chosen.plyo.secondsFor(PlyoExercise.POGO_JUMPS))
+        assertEquals(576, chosen.plyo.secondsFor(PlyoDay.A))
+        assertEquals(0, chosen.plyo.secondsFor(PlyoDay.B))
+        assertEquals(126, chosen.plyo.copy(restSeconds = 0).secondsFor(PlyoDay.A))
+        assertEquals(
+            listOf("0.5", "5.5", "9.5", "9.5", "10", "22").map { "about $it min" },
+            listOf(5, 330, 576, 584, 585, 1290).map(::aboutText),
+        )
     }
 
     @Test

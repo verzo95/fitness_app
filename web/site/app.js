@@ -98,6 +98,15 @@ function plyoInstructions(exercise) {
   return [h('p', { class: 'small' }, how), needs && h('p', { class: 'small muted' }, `You need ${needs}.`)];
 }
 
+/** How long the whole training takes. */
+function plyoTotal(day) {
+  const text =
+    state.plyo.plans[day].length === 0
+      ? `No exercises in Plyo ${day} yet.`
+      : `Total ${L.aboutText(L.plyoDaySeconds(state, day))}, with rests but without warm-up`;
+  return h('div', { class: 'small muted total' }, text);
+}
+
 /** Buttons are [label, action, class]. */
 function showDialog(title, text, buttons) {
   dialog.replaceChildren(
@@ -241,7 +250,7 @@ const screens = {
           ),
         ),
       ),
-      plan.length === 0 && h('p', {}, `No exercises in Plyo ${plyoDay} yet.`),
+      plyoTotal(plyoDay),
       plan.map((exercise) => {
         const { label, level, unit } = PLYO_EXERCISES[exercise];
         const { sets, amount } = L.plyoDose(state, exercise);
@@ -253,7 +262,16 @@ const screens = {
           h(
             'div',
             { class: 'line' },
-            h('div', {}, h('h2', {}, label), h('div', { class: 'muted small' }, PLYO_LEVELS[level])),
+            h(
+              'div',
+              {},
+              h('h2', {}, label),
+              h(
+                'div',
+                { class: 'muted small' },
+                `${PLYO_LEVELS[level]} · ${L.aboutText(L.plyoExerciseSeconds(state, exercise))}`,
+              ),
+            ),
             button('Remove', () => update(L.togglePlyo(state, plyoDay, exercise)), {
               class: 'text',
               'aria-label': `Remove ${label}`,
@@ -304,6 +322,7 @@ const screens = {
       h(
         'div',
         { class: 'chips sticky' },
+        plyoTotal(plyoDay),
         [[null, 'All'], ...Object.entries(PLYO_LEVELS)].map(([level, label]) =>
           button(
             label,
@@ -333,7 +352,12 @@ const screens = {
                   'div',
                   {},
                   h('div', {}, label),
-                  h('div', { class: 'muted small' }, `${PLYO_LEVELS[level]} · ${L.doseText(exercise, sets, amount)}`),
+                  h(
+                    'div',
+                    { class: 'muted small' },
+                    `${PLYO_LEVELS[level]} · ${L.doseText(exercise, sets, amount)} · ` +
+                      L.aboutText(L.plyoExerciseSeconds(state, exercise)),
+                  ),
                 ),
                 h(
                   'div',
@@ -525,6 +549,7 @@ function plyoHomeCard() {
       button('Choose exercises', openPlan),
     ],
     day && [
+      !active && plyoTotal(day),
       active
         ? active.exercises.map((log) => plyoLine(log.exercise, log.sets.length, log.amount))
         : plans[day].map((exercise) => {

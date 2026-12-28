@@ -54,6 +54,7 @@ fun PlyoHomeCard(plyo: PlyoState, onOpenWorkout: () -> Unit, onOpenPlan: () -> U
                 if (active != null) {
                     active.exercises.forEach { PlyoLine(it.exercise, it.sets.size, it.amount) }
                 } else {
+                    PlyoTotal(plyo, day)
                     plyo.planFor(day).forEach {
                         val dose = plyo.doseFor(it)
                         PlyoLine(it, dose.sets, dose.amount)
@@ -73,6 +74,17 @@ fun PlyoHomeCard(plyo: PlyoState, onOpenWorkout: () -> Unit, onOpenPlan: () -> U
 @Composable
 private fun PlyoLine(exercise: PlyoExercise, sets: Int, amount: Int) =
     ExerciseLine(exercise.label, exercise.level.label, doseText(exercise, sets, amount))
+
+/** How long the whole training takes. */
+@Composable
+private fun PlyoTotal(plyo: PlyoState, day: PlyoDay, modifier: Modifier = Modifier) = PlyoDetail(
+    if (plyo.planFor(day).isEmpty()) {
+        "No exercises in ${day.label} yet."
+    } else {
+        "Total ${aboutText(plyo.secondsFor(day))}, with rests but without warm-up"
+    },
+    modifier,
+)
 
 /** Shows what is in Plyo A and B, and how much of it to do. */
 @Composable
@@ -101,11 +113,12 @@ fun PlyoPlanScreen(
                 )
             }
         }
-        if (plan.isEmpty()) Text("No exercises in ${day.label} yet.")
+        PlyoTotal(plyo, day)
         plan.forEach { exercise ->
             PlyoDoseCard(
                 exercise = exercise,
                 dose = plyo.doseFor(exercise),
+                seconds = plyo.secondsFor(exercise),
                 onChange = { dose -> update { it.withPlyo { withDose(exercise, dose) } } },
                 onRemove = { update { it.withPlyo { toggle(day, exercise) } } },
             )
@@ -138,6 +151,7 @@ fun PlyoPlanScreen(
 private fun PlyoDoseCard(
     exercise: PlyoExercise,
     dose: PlyoDose,
+    seconds: Int,
     onChange: (PlyoDose) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -148,7 +162,7 @@ private fun PlyoDoseCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleLarge)
-                    PlyoDetail(exercise.level.label)
+                    PlyoDetail("${exercise.level.label} · ${aboutText(seconds)}")
                 }
                 TextButton(
                     onClick = onRemove,
@@ -182,6 +196,7 @@ fun PlyoLibraryScreen(
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         ScreenHeader(title = "${day.label} (${plan.size})", actions = listOf("Done" to onBack))
+        PlyoTotal(plyo, day, Modifier.padding(horizontal = 16.dp))
         FlowRow(
             Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -215,7 +230,12 @@ fun PlyoLibraryScreen(
                     }
                 }
                 items(exercises, key = { it.name }) { exercise ->
-                    LibraryCard(exercise, plyo.doseFor(exercise), exercise in plan) { onToggle(exercise) }
+                    LibraryCard(
+                        exercise = exercise,
+                        dose = plyo.doseFor(exercise),
+                        seconds = plyo.secondsFor(exercise),
+                        chosen = exercise in plan,
+                    ) { onToggle(exercise) }
                 }
             }
         }
@@ -223,14 +243,22 @@ fun PlyoLibraryScreen(
 }
 
 @Composable
-private fun LibraryCard(exercise: PlyoExercise, dose: PlyoDose, chosen: Boolean, onToggle: () -> Unit) {
+private fun LibraryCard(
+    exercise: PlyoExercise,
+    dose: PlyoDose,
+    seconds: Int,
+    chosen: Boolean,
+    onToggle: () -> Unit,
+) {
     val name = exercise.label
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleMedium)
-                    PlyoDetail("${exercise.level.label} · ${doseText(exercise, dose.sets, dose.amount)}")
+                    PlyoDetail(
+                        "${exercise.level.label} · ${doseText(exercise, dose.sets, dose.amount)} · ${aboutText(seconds)}",
+                    )
                 }
                 FilterChip(
                     selected = chosen,
@@ -251,8 +279,9 @@ private fun PlyoInstructions(exercise: PlyoExercise) {
 }
 
 @Composable
-private fun PlyoDetail(text: String) = Text(
+private fun PlyoDetail(text: String, modifier: Modifier = Modifier) = Text(
     text,
+    modifier = modifier,
     style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )

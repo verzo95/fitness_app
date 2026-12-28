@@ -148,6 +148,7 @@ tests['plyometric exercises are complete'] = () => {
   for (const e of Object.values(PLYO_EXERCISES)) {
     const { range, step } = PLYO_UNITS[e.unit];
     same([e.group in PLYO_GROUPS, e.level in PLYO_LEVELS, e.how.length > 0], [true, true, true]);
+    same(e.seconds > 0, true);
     same([e.amount >= range[0], e.amount <= range[1], (e.amount - range[0]) % step], [true, true, 0]);
   }
 };
@@ -170,6 +171,13 @@ tests['plyo uses changed doses and its own rest'] = () => {
   same(state.plyo.active.exercises[1], { exercise: 'A_SKIP', amount: 30, sets: Array(3).fill('PENDING') });
   same(L.tapPlyoSet(state, 'A_SKIP', 0, 0).restEndsAt, 90000);
   same(L.discardPlyo(L.tapPlyoSet(state, 'A_SKIP', 0, 0)).plyo.active, null);
+};
+tests['plyo time is estimated from sets, reps and rest'] = () => {
+  same([L.plyoSetSeconds('POGO_JUMPS', 20), L.plyoSetSeconds('SKATER_JUMPS', 8)], [10, 24]);
+  // Pogo jumps 3 × (10 + 10 + 90) and A-skip 3 × (12 + 10 + 90), without the last rest.
+  same([L.plyoExerciseSeconds(plyo, 'POGO_JUMPS'), L.plyoDaySeconds(plyo, 'A'), L.plyoDaySeconds(plyo, 'B')], [330, 576, 0]);
+  same(L.plyoDaySeconds(L.withPlyo(plyo, { restSeconds: 0 }), 'A'), 126);
+  same([5, 330, 576, 584, 585, 1290].map(L.aboutText), [0.5, 5.5, 9.5, 9.5, 10, 22].map((m) => `about ${m} min`));
 };
 tests['plyo survives saving and loading'] = () => {
   const done = L.finishPlyo(L.startPlyo(L.withPlyoDose(plyo, 'A_SKIP', { amount: 30 })), 1);

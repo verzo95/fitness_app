@@ -146,6 +146,34 @@ export function plyoDose({ plyo }, exercise) {
   return { sets, amount };
 }
 
+/** Getting into position and marking the set, for every set. */
+const SET_UP_SECONDS = 10;
+
+/** The estimated time to do one set, without rest. */
+export function plyoSetSeconds(exercise, amount) {
+  const { unit, seconds } = PLYO_EXERCISES[exercise];
+  return Math.round(amount * (unit === 'PER_LEG' ? 2 : 1) * seconds);
+}
+
+/** The estimated time for one exercise, with a rest after every set. */
+export function plyoExerciseSeconds(state, exercise) {
+  const { sets, amount } = plyoDose(state, exercise);
+  return sets * (plyoSetSeconds(exercise, amount) + SET_UP_SECONDS + state.plyo.restSeconds);
+}
+
+/** The estimated time for a whole training. There is no rest after the last set. */
+export function plyoDaySeconds(state, day) {
+  const plan = state.plyo.plans[day];
+  if (plan.length === 0) return 0;
+  return plan.reduce((sum, exercise) => sum + plyoExerciseSeconds(state, exercise), -state.plyo.restSeconds);
+}
+
+/** For example "about 5.5 min". Rounded to half minutes, and to whole ones from 10 minutes. */
+export function aboutText(seconds) {
+  const halves = Math.max(1, Math.floor((seconds + 15) / 30));
+  return `about ${halves < 20 ? halves / 2 : Math.floor((seconds + 30) / 60)} min`;
+}
+
 /** For example "3 × 8 per leg" or "3 × 20 m". */
 export function doseText(exercise, sets, amount) {
   return `${sets} × ${amount}${PLYO_UNITS[PLYO_EXERCISES[exercise].unit].suffix}`;

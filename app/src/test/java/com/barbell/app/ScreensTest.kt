@@ -236,6 +236,8 @@ class ScreensTest {
         add("Pogo jumps")
         add("A-skip")
         rule.onNodeWithText("Plyo A (2)").assertIsDisplayed()
+        rule.onNodeWithText("Total about 9.5 min", substring = true).assertIsDisplayed()
+        screenshot("plyo-library-chosen")
         click("Hard")
         rule.onNodeWithContentDescription("Add Tuck jumps").assertIsDisplayed()
         rule.onNodeWithText("Pogo jumps").assertDoesNotExist()

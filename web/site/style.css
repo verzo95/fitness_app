@@ -192,6 +192,10 @@ button.danger {
   color: var(--on-error);
 }
 
+.chips .total {
+  flex-basis: 100%;
+}
+
 .chips button {
   min-height: 44px;
   padding: 0 14px;

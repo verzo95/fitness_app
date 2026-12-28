@@ -1,5 +1,7 @@
 package com.barbell.app
 
+import kotlin.math.roundToInt
+
 /** The two plyometric trainings. Unlike [Training], the user chooses what is in them. */
 enum class PlyoDay {
     A,
@@ -38,6 +40,18 @@ data class PlyoState(
 
     fun doseFor(exercise: PlyoExercise): PlyoDose =
         doses[exercise] ?: PlyoDose(exercise.defaultSets, exercise.defaultAmount)
+
+    /** The estimated time for one exercise, with a rest after every set. */
+    fun secondsFor(exercise: PlyoExercise): Int {
+        val dose = doseFor(exercise)
+        return dose.sets * (setSeconds(exercise, dose.amount) + SET_UP_SECONDS + restSeconds)
+    }
+
+    /** The estimated time for a whole training. There is no rest after the last set. */
+    fun secondsFor(day: PlyoDay): Int {
+        val plan = planFor(day)
+        return if (plan.isEmpty()) 0 else plan.sumOf { secondsFor(it) } - restSeconds
+    }
 
     fun withDose(exercise: PlyoExercise, dose: PlyoDose): PlyoState = copy(doses = doses + (exercise to dose))
 
@@ -89,6 +103,22 @@ fun AppState.finishPlyo(now: Long): AppState {
 }
 
 fun AppState.discardPlyo(): AppState = copy(plyo = plyo.copy(active = null), restEndsAt = null)
+
+/** Getting into position and marking the set, for every set. */
+private const val SET_UP_SECONDS = 10
+
+/** The estimated time to do one set, without rest. */
+fun setSeconds(exercise: PlyoExercise, amount: Int): Int {
+    val legs = if (exercise.unit == PlyoUnit.PER_LEG) 2 else 1
+    return (amount * legs * exercise.secondsEach).roundToInt()
+}
+
+/** For example "about 5.5 min". Rounded to half minutes, and to whole ones from 10 minutes. */
+fun aboutText(seconds: Int): String {
+    val halves = maxOf(1, (seconds + 15) / 30)
+    val minutes = if (halves < 20) "${halves / 2}${if (halves % 2 == 1) ".5" else ""}" else "${(seconds + 30) / 60}"
+    return "about $minutes min"
+}
 
 /** For example "3 × 8 per leg" or "3 × 20 m". */
 fun doseText(exercise: PlyoExercise, sets: Int, amount: Int): String =
