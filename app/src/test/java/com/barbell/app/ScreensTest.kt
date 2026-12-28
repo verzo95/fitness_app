@@ -57,15 +57,17 @@ class ScreensTest {
     }
 
     @Test
-    fun settingsAreSavedAndUsedInTheTraining() {
+    fun exerciseSettingsAreSavedAndUsedInTheTraining() {
         screenshot("home")
-        click("Settings")
+        click("Change exercises")
         rule.onAllNodesWithText("Weight, including the bar")[0].performTextReplacement("62,5")
         rule.onNodeWithContentDescription("Decrease Squat sets").performClick()
         rule.onNodeWithContentDescription("Increase Squat reps").performClick()
-        rule.onNodeWithContentDescription("Decrease Deadlift sets").performScrollTo().assertIsNotEnabled()
-        screenshot("settings")
+        screenshot("plan")
         assertEquals(ExerciseSettings(62.5, 4, 6), saved().settingsFor(Exercise.SQUAT))
+        click("B (3)")
+        rule.onNodeWithText("62.5").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Decrease Deadlift sets").performScrollTo().assertIsNotEnabled()
 
         click("Done")
         rule.onNodeWithText("62.5 kg").assertIsDisplayed()
@@ -77,12 +79,37 @@ class ScreensTest {
 
     @Test
     fun invalidWeightIsNotSaved() {
-        click("Settings")
+        click("Change exercises")
         rule.onAllNodesWithText("Weight, including the bar")[0].performTextReplacement("")
         rule.onNodeWithText("Not saved.", substring = true).assertIsDisplayed()
-        assertEquals(20.0, saved().settingsFor(Exercise.SQUAT).weightKg, 0.0)
+        assertEquals(20.0, saved().settingsFor(Exercise.SQUAT).weightKg!!, 0.0)
     }
 
+    @Test
+    fun theNumberOfTrainingsCanBeChanged() {
+        click("Settings")
+        screenshot("settings")
+        repeat(2) { rule.onNodeWithContentDescription("Increase number of trainings").performClick() }
+        rule.onNodeWithContentDescription("Increase number of trainings").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Change Training D").performClick()
+        rule.onNodeWithText("No exercises in Training D yet.").assertIsDisplayed()
+        click("Add exercises")
+        rule.onNodeWithContentDescription("Add Squat").performClick()
+        click("Done")
+        click("Done")
+        // The empty Training C can't be chosen.
+        rule.onNodeWithText("C").assertDoesNotExist()
+        click("D")
+        rule.onNodeWithText("Training D").assertIsDisplayed()
+        screenshot("home-four")
+        assertEquals(Training.D, saved().next)
+        click("Settings")
+        repeat(3) { rule.onNodeWithContentDescription("Decrease number of trainings").performClick() }
+        rule.onNodeWithContentDescription("Decrease number of trainings").assertIsNotEnabled()
+        click("Done")
+        rule.onNodeWithText("Training A").assertIsDisplayed()
+        assertEquals(listOf(Exercise.SQUAT), saved().planFor(Training.D))
+    }
     @Test
     fun trainingCanBePausedAndFinished() {
         click("Start training")
@@ -131,7 +158,7 @@ class ScreensTest {
     @Test
     fun fullyMarkedTrainingFinishesWithoutAsking() {
         click("Start training")
-        Training.A.exercises.forEach { exercise ->
+        defaultPlans().getValue(Training.A).forEach { exercise ->
             for (set in 1..5) clickSet("${exercise.label} set $set, not marked")
         }
         rule.onNodeWithText("Finish training").performScrollTo().performClick()
@@ -145,9 +172,7 @@ class ScreensTest {
         // Squat is also in Training B, and went up. Deadlift and shoulder press were not trained.
         rule.onNodeWithText("22.5 kg").assertIsDisplayed()
         rule.onAllNodesWithText("20 kg").assertCountEquals(2)
-        assertEquals(22.5, saved().settingsFor(Exercise.ROW).weightKg, 0.0)
-        click("Settings")
-        rule.onAllNodesWithText("22.5").assertCountEquals(3)
+        assertEquals(22.5, saved().settingsFor(Exercise.ROW).weightKg!!, 0.0)
     }
 
     @Test
@@ -175,7 +200,7 @@ class ScreensTest {
 
         click("Start training")
         clickSet("Squat set 1, not marked")
-        rule.onNodeWithText("Rest ", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Skip").assertIsDisplayed()
         screenshot("rest")
         assertEquals(saved().restEndsAt, alarms.scheduledAlarms.single().triggerAtMs)
 
@@ -197,11 +222,11 @@ class ScreensTest {
     fun restTimeCanBeChangedAndTurnedOff() {
         click("Settings")
         rule.onNodeWithText("3:00").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithContentDescription("Decrease rest time").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Decrease rest time with weights").performScrollTo().performClick()
         rule.onNodeWithText("2:30").assertIsDisplayed()
-        repeat(5) { rule.onNodeWithContentDescription("Decrease rest time").performClick() }
+        repeat(5) { rule.onNodeWithContentDescription("Decrease rest time with weights").performClick() }
         rule.onNodeWithText("Off").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Decrease rest time").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Decrease rest time with weights").assertIsNotEnabled()
 
         click("Done")
         click("Start training")
@@ -211,8 +236,10 @@ class ScreensTest {
 
     @Test
     fun platesFollowTheSettings() {
-        click("Settings")
+        click("Change exercises")
         rule.onAllNodesWithText("Weight, including the bar")[0].performTextReplacement("62.5")
+        click("Done")
+        click("Settings")
         rule.onNodeWithText("Weight of the bar").performScrollTo().performTextReplacement("15")
         rule.onNodeWithText("1.25").performScrollTo().performClick()
         screenshot("settings-end")
@@ -224,71 +251,74 @@ class ScreensTest {
         rule.onNodeWithText("Per side: 20 + 2.5 (makes 60 kg)").assertIsDisplayed()
     }
 
+    private fun add(name: String) {
+        rule.onNodeWithTag("library").performScrollToNode(hasContentDescription("Add $name"))
+        rule.onNodeWithContentDescription("Add $name").performClick()
+    }
+
     @Test
-    fun plyoTrainingCanBeMadeAndDone() {
-        fun add(name: String) {
-            rule.onNodeWithTag("library").performScrollToNode(hasContentDescription("Add $name"))
-            rule.onNodeWithContentDescription("Add $name").performClick()
+    fun aMixedTrainingCanBeMadeAndDone() {
+        click("Change exercises")
+        listOf("Squat", "Bench press").forEach {
+            rule.onNodeWithContentDescription("Remove $it").performScrollTo().performClick()
         }
-        rule.onNodeWithText("Choose exercises").performScrollTo().performClick()
-        click("Add exercises")
-        screenshot("plyo-library")
+        rule.onNodeWithText("Add exercises").performScrollTo().performClick()
+        screenshot("library")
+        click("Plyo")
         rule.onNodeWithContentDescription("Play Pogo jumps animation").performClick()
         rule.onNodeWithContentDescription("Pause Pogo jumps animation").performClick()
         rule.onNodeWithContentDescription("Play Pogo jumps animation").assertIsDisplayed()
         add("Pogo jumps")
-        add("A-skip")
-        rule.onNodeWithText("Plyo A (2)").assertIsDisplayed()
-        rule.onNodeWithText("Total about 9.5 min", substring = true).assertIsDisplayed()
-        screenshot("plyo-library-chosen")
         click("Hard")
-        rule.onNodeWithContentDescription("Add Tuck jumps").assertIsDisplayed()
+        rule.onNodeWithTag("library").performScrollToNode(hasContentDescription("Add Tuck jumps"))
         rule.onNodeWithText("Pogo jumps").assertDoesNotExist()
+        click("All levels")
+        click("Core")
+        add("Plank")
+        click("Body weight")
+        add("Pull-ups")
+        screenshot("library-body-weight")
+        rule.onNodeWithText("Training A (4)").assertIsDisplayed()
+        rule.onNodeWithText("Plyo (1)").assertIsDisplayed()
 
         // Back goes to the plan, not all the way home.
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        click("Plyo B (0)")
-        click("Add exercises")
-        add("Depth jumps")
+        rule.onNodeWithContentDescription("Move Row up").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Move Pogo jumps up").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Increase Plank seconds").performScrollTo().performClick()
+        screenshot("plan-mixed")
         click("Done")
-        click("Plyo A (2)")
-        rule.onNodeWithContentDescription("Increase A-skip metres").performScrollTo().performClick()
-        screenshot("plyo-plan")
-        click("Done")
+        rule.onNodeWithText("3 × 35 sec").assertIsDisplayed()
+        screenshot("home-mixed")
 
-        rule.onNodeWithText("3 × 25 m").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Start Plyo A").performScrollTo()
-        screenshot("plyo-home")
-        click("Start Plyo A")
-        clickSet("Pogo jumps set 1, not marked")
+        click("Start training")
+        rule.onNodeWithContentDescription("Pause Pogo jumps animation").assertIsDisplayed()
+        (1..3).forEach { clickSet("Pogo jumps set $it, not marked") }
+        clickSet("Plank set 1, not marked")
         rule.onNodeWithText("Skip").assertIsDisplayed()
-        screenshot("plyo-workout")
+        screenshot("workout-mixed")
         rule.onNodeWithText("Finish training").performScrollTo().performClick()
         click("Finish")
-        rule.onNodeWithText("Plyo A").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Pogo jumps: 1 of 3 sets done").assertIsDisplayed()
-        screenshot("plyo-history")
-        click("Home")
-        rule.onNodeWithText("Start Plyo B").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Training A").performScrollTo().assertIsDisplayed()
-        assertEquals(0, saved().history.size)
-        assertEquals(PlyoDay.A, saved().plyo.history.single().day)
+        rule.onNodeWithText("All sets done").assertIsDisplayed()
+        rule.onNodeWithText("Failed 1 of 3").assertIsDisplayed()
+        rule.onNodeWithText("1 of 3 sets done").assertIsDisplayed()
+        screenshot("summary-mixed")
+        click("Done")
+        click("History")
+        rule.onNodeWithContentDescription("Pogo jumps: 3 of 3 sets done").assertIsDisplayed()
+        assertEquals(
+            listOf(Exercise.POGO_JUMPS, Exercise.ROW, Exercise.PLANK, Exercise.PULL_UP),
+            saved().history.single().exercises.map { it.exercise },
+        )
     }
 
     @Test
-    fun plyoFiguresPlayDuringTheTraining() {
-        fun add(name: String) {
-            rule.onNodeWithTag("library").performScrollToNode(hasContentDescription("Add $name"))
-            rule.onNodeWithContentDescription("Add $name").performClick()
-        }
-        rule.onNodeWithText("Choose exercises").performScrollTo().performClick()
-        click("Add exercises")
-        listOf("Box jumps", "Skater jumps", "Power bounds").forEach(::add)
-        click("Done")
-        click("Done")
-        rule.onNodeWithText("Start Plyo A").performScrollTo().performClick()
-        rule.onNodeWithContentDescription("Pause Skater jumps animation").assertIsDisplayed()
-        screenshot("plyo-figures")
+    fun aFileFromBeforeKeepsACopy() {
+        val file = File(rule.activity.filesDir, "old.json")
+        val old = """{"version": 1, "nextTraining": "A", "settings": {}, "active": null, "history": []}"""
+        file.writeText(old)
+        assertEquals(AppState(), StateStore(file).load())
+        assertEquals(old, File(file.path + ".version-1").readText())
     }
 
     @Test

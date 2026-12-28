@@ -3,7 +3,6 @@ package com.barbell.app
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,8 +14,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,7 +23,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Shown right after finishing: what each exercise will weigh next time, and why. */
+/** Shown right after finishing: what each exercise is next time, and why. */
 @Composable
 fun SummaryScreen(state: AppState, onBack: () -> Unit) {
     val workout = state.history.last()
@@ -36,7 +33,7 @@ fun SummaryScreen(state: AppState, onBack: () -> Unit) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Next time", style = MaterialTheme.typography.titleLarge)
                 workout.exercises.forEach { log ->
-                    SummaryLine(log, earlier, state.settingsFor(log.exercise).weightKg)
+                    SummaryLine(log, earlier, state.settingsFor(log.exercise))
                 }
             }
         }
@@ -45,101 +42,58 @@ fun SummaryScreen(state: AppState, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SummaryLine(log: ExerciseLog, earlier: List<Workout>, newWeightKg: Double) {
-    val result = if (log.succeeded) {
-        "All sets done"
-    } else {
-        "Failed ${failureCount(log, earlier)} of $FAILURES_BEFORE_DECREASE"
+private fun SummaryLine(log: ExerciseLog, earlier: List<Workout>, next: ExerciseSettings) {
+    val result = when {
+        log.succeeded -> "All sets done"
+        log.weightKg != null -> "Failed ${failureCount(log, earlier)} of $FAILURES_BEFORE_DECREASE"
+        else -> "${log.sets.count { it == SetResult.DONE }} of ${log.sets.size} sets done"
     }
-    val weight = if (newWeightKg == log.weightKg) {
-        "${formatWeight(newWeightKg)} kg"
-    } else {
-        "${formatWeight(log.weightKg)} → ${formatWeight(newWeightKg)} kg"
+    val value = when {
+        log.weightKg == null || next.weightKg == null -> doseText(log.exercise, next.sets, next.amount)
+        log.weightKg == next.weightKg -> "${formatWeight(next.weightKg)} kg"
+        else -> "${formatWeight(log.weightKg)} → ${formatWeight(next.weightKg)} kg"
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(log.exercise.label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                result,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(weight, style = MaterialTheme.typography.titleMedium)
-    }
+    ExerciseLine(log.exercise.label, result, value)
 }
-
 @Composable
 fun HistoryScreen(state: AppState, onBack: () -> Unit) {
-    val entries = remember(state.history, state.plyo.history) { historyEntries(state) }
+    val newestFirst = state.history.asReversed()
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         ScreenHeader(title = "History", actions = listOf("Home" to onBack))
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (entries.isEmpty()) {
+            if (newestFirst.isEmpty()) {
                 item { Text("No trainings yet. They appear here when you finish them.") }
             }
-            items(entries) { HistoryCard(it) }
+            items(newestFirst) { HistoryCard(it) }
         }
     }
 }
 
-private class HistoryLine(val name: String, val detail: String, val value: String, val sets: List<SetResult>)
-
-private class HistoryEntry(val title: String, val finishedAt: Long?, val lines: List<HistoryLine>)
-
-/** Barbell and plyometric trainings together, with the newest first. */
-private fun historyEntries(state: AppState): List<HistoryEntry> {
-    val barbell = state.history.map { workout ->
-        HistoryEntry(
-            workout.training.label,
-            workout.finishedAt,
-            workout.exercises.map {
-                HistoryLine(it.exercise.label, "${it.sets.size} × ${it.reps}", "${formatWeight(it.weightKg)} kg", it.sets)
-            },
-        )
-    }
-    val plyo = state.plyo.history.map { workout ->
-        HistoryEntry(
-            workout.day.label,
-            workout.finishedAt,
-            workout.exercises.map {
-                HistoryLine(
-                    it.exercise.label,
-                    it.exercise.level.label,
-                    doseText(it.exercise, it.sets.size, it.amount),
-                    it.sets,
-                )
-            },
-        )
-    }
-    return (barbell + plyo).asReversed().sortedByDescending { it.finishedAt }
-}
-
 @Composable
-private fun HistoryCard(entry: HistoryEntry) {
+private fun HistoryCard(workout: Workout) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column {
-                entry.finishedAt?.let {
+                workout.finishedAt?.let {
                     Text(
                         formatDate(it),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                Text(entry.title, style = MaterialTheme.typography.titleLarge)
+                Text(workout.label, style = MaterialTheme.typography.titleLarge)
             }
-            entry.lines.forEach { line ->
-                val done = line.sets.count { it == SetResult.DONE }
+            workout.exercises.forEach { log ->
+                val done = log.sets.count { it == SetResult.DONE }
                 Column {
-                    ExerciseLine(line.name, line.detail, line.value)
+                    DoseLine(log.exercise, log.weightKg, log.sets.size, log.amount)
                     Text(
-                        line.sets.joinToString("  ") { it.symbol },
+                        log.sets.joinToString("  ") { it.symbol },
                         modifier = Modifier.semantics {
-                            contentDescription = "${line.name}: $done of ${line.sets.size} sets done"
+                            contentDescription = "${log.exercise.label}: $done of ${log.sets.size} sets done"
                         },
                     )
                 }
@@ -147,7 +101,6 @@ private fun HistoryCard(entry: HistoryEntry) {
         }
     }
 }
-
 private val SetResult.symbol: String
     get() = when (this) {
         SetResult.PENDING -> "–"

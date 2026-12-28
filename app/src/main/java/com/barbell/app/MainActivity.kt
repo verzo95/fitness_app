@@ -51,17 +51,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { HOME, SETTINGS, WORKOUT, SUMMARY, HISTORY, PLYO_PLAN, PLYO_LIBRARY, PLYO_WORKOUT }
+private enum class Screen { HOME, SETTINGS, WORKOUT, SUMMARY, HISTORY, PLAN, LIBRARY }
 
 @Composable
 private fun BarbellApp(state: AppState, update: ((AppState) -> AppState) -> Unit) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     val goHome = { screen = Screen.HOME }
     val workout = state.active
-    val plyoWorkout = state.plyo.active
-    /** Which plyometric training is being changed. */
-    var plyoDay by rememberSaveable { mutableStateOf(PlyoDay.A) }
-    val goBack = { screen = if (screen == Screen.PLYO_LIBRARY) Screen.PLYO_PLAN else Screen.HOME }
+    /** Which training is being changed. */
+    var training by rememberSaveable { mutableStateOf(Training.A) }
+    val openPlan = { chosen: Training ->
+        training = chosen
+        screen = Screen.PLAN
+    }
+    val goBack = { screen = if (screen == Screen.LIBRARY) Screen.PLAN else Screen.HOME }
     val askForNotifications = rememberLauncherForActivityResult(RequestPermission()) {}
 
     BackHandler(enabled = screen != Screen.HOME, onBack = goBack)
@@ -70,6 +73,7 @@ private fun BarbellApp(state: AppState, update: ((AppState) -> AppState) -> Unit
         screen == Screen.SETTINGS -> SettingsScreen(
             state = state,
             update = update,
+            onOpenPlan = openPlan,
             onBack = goHome,
         )
 
@@ -95,59 +99,33 @@ private fun BarbellApp(state: AppState, update: ((AppState) -> AppState) -> Unit
 
         screen == Screen.HISTORY -> HistoryScreen(state, onBack = goHome)
 
-        screen == Screen.PLYO_PLAN -> PlyoPlanScreen(
-            plyo = state.plyo,
-            day = plyoDay,
-            onDayChange = { plyoDay = it },
+        screen == Screen.PLAN -> PlanScreen(
+            state = state,
+            training = training,
+            onTrainingChange = { training = it },
             update = update,
-            onOpenLibrary = { screen = Screen.PLYO_LIBRARY },
+            onOpenLibrary = { screen = Screen.LIBRARY },
             onBack = goBack,
         )
 
-        screen == Screen.PLYO_LIBRARY -> PlyoLibraryScreen(
-            plyo = state.plyo,
-            day = plyoDay,
-            onToggle = { exercise -> update { it.withPlyo { toggle(plyoDay, exercise) } } },
+        screen == Screen.LIBRARY -> LibraryScreen(
+            state = state,
+            training = training,
+            onToggle = { exercise -> update { it.toggle(training, exercise) } },
             onBack = goBack,
         )
-
-        screen == Screen.PLYO_WORKOUT && plyoWorkout != null -> PlyoWorkoutScreen(
-            workout = plyoWorkout,
-            restEndsAt = state.restEndsAt,
-            onTapSet = { exercise, index ->
-                update { it.tapPlyoSet(exercise, index, System.currentTimeMillis()) }
-            },
-            onStopRest = { update { it.stopRest() } },
-            onFinish = {
-                update { it.finishPlyo(System.currentTimeMillis()) }
-                screen = Screen.HISTORY
-            },
-            onDiscard = {
-                update { it.discardPlyo() }
-                goHome()
-            },
-            onBack = goHome,
-        )
-
         else -> HomeScreen(
             state = state,
             onOpenHistory = { screen = Screen.HISTORY },
             onOpenSettings = { screen = Screen.SETTINGS },
             onOpenWorkout = {
                 // Android shows this question once or twice at most, and never after a yes.
-                if (state.restSeconds > 0) askForNotifications.launch(POST_NOTIFICATIONS)
+                if (state.restSeconds + state.lightRestSeconds > 0) askForNotifications.launch(POST_NOTIFICATIONS)
                 update { it.startWorkout() }
                 screen = Screen.WORKOUT
             },
-            onOpenPlyo = {
-                if (state.plyo.restSeconds > 0) askForNotifications.launch(POST_NOTIFICATIONS)
-                update { it.withPlyo { start() } }
-                screen = Screen.PLYO_WORKOUT
-            },
-            onOpenPlyoPlan = {
-                plyoDay = state.plyo.nextDay ?: PlyoDay.A
-                screen = Screen.PLYO_PLAN
-            },
+            onChooseNext = { chosen -> update { it.copy(next = chosen) } },
+            onOpenPlan = openPlan,
         )
     }
 }

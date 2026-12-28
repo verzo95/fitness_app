@@ -1,8 +1,10 @@
 import * as L from './logic.js';
-import { PLYO_EXERCISES, PLYO_GROUPS, PLYO_LEVELS, PLYO_UNITS } from './plyo-exercises.js';
-import { createFigure } from './plyo-figure.js';
+import { EXERCISES, GROUPS, LEVELS, TYPES, UNITS } from './exercises.js';
+import { createFigure } from './figure.js';
 
-const STORAGE_KEY = 'barbell-state';
+const STORAGE_KEY = 'barbell-state-2';
+/** From before trainings could hold any exercise. It's only read, so it stays as a copy. */
+const OLD_STORAGE_KEY = 'barbell-state';
 const app = document.getElementById('app');
 const restBar = document.getElementById('rest');
 const restText = document.getElementById('rest-text');
@@ -11,13 +13,14 @@ const dialog = document.getElementById('dialog');
 
 let state = load();
 let screen = 'home';
-let plyoDay = 'A'; // Which plyometric training is being changed.
-let plyoLevel = null; // Which level the exercise list shows. Null shows all.
+let training = 'A'; // Which training is being changed.
+let type = 'STRENGTH'; // Which exercises the library shows.
+let level = null; // Which level the library shows. Null shows all.
 
 // ---------- Saving ----------
 
 function load() {
-  const text = localStorage.getItem(STORAGE_KEY);
+  const text = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY);
   if (text === null) return L.defaultState();
   try {
     return L.decodeState(text);
@@ -87,26 +90,29 @@ function exerciseLine(name, detail, value) {
   );
 }
 
+/** One exercise with how much of it to do. `sets` is a number. */
+function doseLine(exercise, weightKg, sets, amount) {
+  const { label, group } = EXERCISES[exercise];
+  const dose = L.doseText(exercise, sets, amount);
+  return weightKg === null
+    ? exerciseLine(label, TYPES[GROUPS[group].type], dose)
+    : exerciseLine(label, dose, `${weightKg} kg`);
+}
+
 function logLine(log) {
-  return exerciseLine(L.EXERCISES[log.exercise], `${log.sets.length} × ${log.reps}`, `${log.weightKg} kg`);
+  return doseLine(log.exercise, log.weightKg, log.sets.length, log.amount);
 }
 
-function plyoLine(exercise, sets, amount) {
-  const { label, level } = PLYO_EXERCISES[exercise];
-  return exerciseLine(label, PLYO_LEVELS[level], L.doseText(exercise, sets, amount));
-}
-
-function plyoInstructions(exercise) {
-  const { how, needs } = PLYO_EXERCISES[exercise];
+function instructions(exercise) {
+  const { how, needs } = EXERCISES[exercise];
   return [h('p', { class: 'small' }, how), needs && h('p', { class: 'small muted' }, `You need ${needs}.`)];
 }
-
 let moves = {}; // How the figures move.
 const figures = new Map(); // The figures on this screen by exercise, kept when the screen is drawn again.
 let lastFrame = null;
 
 /** A moving figure that shows the exercise. Tapping it starts or stops it. */
-function plyoFigure(exercise, autoplay) {
+function exerciseFigure(exercise, autoplay) {
   const move = moves[exercise];
   if (!move) return null;
   if (!figures.has(exercise)) {
@@ -115,7 +121,7 @@ function plyoFigure(exercise, autoplay) {
   }
   const figure = figures.get(exercise);
   const { root, draw } = createFigure(move);
-  const { label } = PLYO_EXERCISES[exercise];
+  const { label } = EXERCISES[exercise];
   const element = button(
     [root, h('span', { class: 'play', 'aria-hidden': 'true' }, '▶')],
     () => {
@@ -157,14 +163,34 @@ function moveFigures(now) {
 }
 
 /** How long the whole training takes. */
-function plyoTotal(day) {
+function trainingTotal(name) {
   const text =
-    state.plyo.plans[day].length === 0
-      ? `No exercises in Plyo ${day} yet.`
-      : `Total ${L.aboutText(L.plyoDaySeconds(state, day))}, with rests but without warm-up`;
+    state.plans[name].length === 0
+      ? `No exercises in ${L.trainingLabel(name)} yet.`
+      : `Total ${L.aboutText(L.trainingSeconds(state, name))}, with rests but without warm-up`;
   return h('div', { class: 'small muted total' }, text);
 }
 
+/** Buttons to choose one of a few. Options are [value, label], or [value, label, name for screen readers]. */
+function chips(id, options, chosen, choose) {
+  return h(
+    'div',
+    { class: 'chips' },
+    options.map(([value, label, name]) =>
+      button(label, () => choose(value), {
+        id: `${id}-${value}`,
+        'aria-pressed': `${value === chosen}`,
+        'aria-label': name,
+      }),
+    ),
+  );
+}
+
+/** Opens the screen where you change what is in a training. */
+function openPlan(name) {
+  training = name;
+  goTo('plan');
+}
 /** Buttons are [label, action, class]. */
 function showDialog(title, text, buttons) {
   dialog.replaceChildren(
@@ -189,13 +215,8 @@ const inSafariTab = navigator.standalone === false;
 const screens = {
   home() {
     const { active } = state;
-    const training = L.TRAININGS[active?.training ?? state.nextTraining];
-    const lines = active
-      ? active.exercises.map(logLine)
-      : training.exercises.map((exercise) => {
-          const s = state.settings[exercise];
-          return exerciseLine(L.EXERCISES[exercise], `${s.sets} × ${s.reps}`, `${s.weightKg} kg`);
-        });
+    const next = L.nextTraining(state);
+    const choices = L.trainingsInUse(state).filter((name) => state.plans[name].length > 0);
     return page(
       'Barbell',
       [
@@ -214,21 +235,53 @@ const screens = {
               'What you fill in here does not move along to the installed app.',
           ),
         ),
-      h(
-        'section',
-        { class: 'card' },
-        h('div', { class: 'label' }, active ? 'In progress' : 'Next'),
-        h('h2', {}, training.label),
-        lines,
-        button(active ? 'Continue training' : 'Start training', () => {
-          save(L.startWorkout(state));
-          goTo('workout');
-        }),
-      ),
+      active &&
+        h(
+          'section',
+          { class: 'card' },
+          h('div', { class: 'label' }, 'In progress'),
+          h('h2', {}, active.label),
+          active.exercises.map(logLine),
+          button('Continue training', () => goTo('workout')),
+        ),
       !active &&
+        !next &&
+        h(
+          'section',
+          { class: 'card' },
+          h('h2', {}, 'Make your trainings'),
+          h('p', { class: 'small' }, `Choose from ${Object.keys(EXERCISES).length} exercises.`),
+          button('Choose exercises', () => openPlan('A')),
+        ),
+      !active &&
+        next &&
+        h(
+          'section',
+          { class: 'card' },
+          h('div', { class: 'label' }, 'Next'),
+          h('h2', {}, L.trainingLabel(next)),
+          choices.length > 1 &&
+            chips(
+              'next',
+              choices.map((name) => [name, name, L.trainingLabel(name)]),
+              next,
+              (name) => update({ ...state, next: name }),
+            ),
+          trainingTotal(next),
+          state.plans[next].map((exercise) => {
+            const { weightKg, sets, amount } = L.settingsFor(state, exercise);
+            return doseLine(exercise, weightKg, sets, amount);
+          }),
+          button('Start training', () => {
+            save(L.startWorkout(state));
+            goTo('workout');
+          }),
+          button('Change exercises', () => openPlan(next), { class: 'text' }),
+        ),
+      !active &&
+        next &&
         state.history.length === 0 &&
-        h('p', { class: 'small' }, 'First time? Set your starting weights in Settings.'),
-      plyoHomeCard(),
+        h('p', { class: 'small' }, 'First time? Set your starting weights under Change exercises.'),
     );
   },
 
@@ -239,204 +292,107 @@ const screens = {
       goTo('summary');
     };
     return page(
-      L.TRAININGS[workout.training].label,
-      [['Home', () => goTo('home')]],
-      h('p', { class: 'small' }, "Tap a set once if you did all reps, twice if you didn't."),
-      workout.exercises.map((log) =>
-        h(
-          'section',
-          { class: 'card' },
-          logLine(log),
-          h('p', { class: 'small' }, L.plateText(log.weightKg, state.barKg, state.plates)),
-          h('div', { class: 'sets' }, log.sets.map((result, i) => setButton(log.exercise, L.EXERCISES[log.exercise], i, result, L.tapSet))),
-        ),
-      ),
-      finishButtons(L.TRAININGS[workout.training].label, L.pendingSets(workout), finish, L.discardWorkout),
-    );
-  },
-
-  plyoWorkout() {
-    const workout = state.plyo.active;
-    const label = `Plyo ${workout.day}`;
-    const finish = () => {
-      save(L.finishPlyo(state, Date.now()));
-      goTo('history');
-    };
-    return page(
-      label,
+      workout.label,
       [['Home', () => goTo('home')]],
       h('p', { class: 'small' }, "Tap a set once if you did all of it, twice if you didn't."),
       workout.exercises.map((log) =>
         h(
           'section',
           { class: 'card' },
-          plyoLine(log.exercise, log.sets.length, log.amount),
-          plyoFigure(log.exercise, true),
-          plyoInstructions(log.exercise),
-          h(
-            'div',
-            { class: 'sets' },
-            log.sets.map((result, i) =>
-              setButton(log.exercise, PLYO_EXERCISES[log.exercise].label, i, result, L.tapPlyoSet),
-            ),
-          ),
+          logLine(log),
+          log.weightKg !== null &&
+            h('p', { class: 'small' }, L.plateText(log.weightKg, state.barKg, state.plates)),
+          exerciseFigure(log.exercise, true),
+          instructions(log.exercise),
+          h('div', { class: 'sets' }, log.sets.map((result, i) => setButton(log.exercise, i, result))),
         ),
       ),
-      finishButtons(label, L.pendingSets(workout), finish, L.discardPlyo),
+      finishButtons(workout, finish),
     );
   },
 
-  /** Shows what is in Plyo A and B, and how much of it to do. */
-  plyoPlan() {
-    const { plyo } = state;
-    const plan = plyo.plans[plyoDay];
+  /** Shows what is in each training, and how much of it to do. */
+  plan() {
+    const inUse = L.trainingsInUse(state);
+    if (!inUse.includes(training)) training = 'A';
+    const plan = state.plans[training];
+    const hasPlyo = plan.some((exercise) => GROUPS[EXERCISES[exercise].group].type === 'PLYO');
     return page(
-      'Plyometrics',
+      'Trainings',
       [['Done', () => goTo('home')]],
-      plyo.active &&
-        h('p', { class: 'small' }, `You have Plyo ${plyo.active.day} in progress. Changes here apply from the next one.`),
-      h(
-        'div',
-        { class: 'chips' },
-        ['A', 'B'].map((day) =>
-          button(
-            `Plyo ${day} (${plyo.plans[day].length})`,
-            () => {
-              plyoDay = day;
-              render();
-            },
-            { id: `plyo-${day}`, 'aria-pressed': `${day === plyoDay}` },
-          ),
-        ),
+      state.active &&
+        h('p', { class: 'small' }, `You have ${state.active.label} in progress. Changes here apply from the next one.`),
+      chips(
+        'training',
+        inUse.map((name) => [name, `${name} (${state.plans[name].length})`, `${L.trainingLabel(name)}, ${state.plans[name].length} exercises`]),
+        training,
+        (name) => {
+          training = name;
+          render();
+        },
       ),
-      plyoTotal(plyoDay),
-      plan.map((exercise) => {
-        const { label, level, unit } = PLYO_EXERCISES[exercise];
-        const { sets, amount } = L.plyoDose(state, exercise);
-        const u = PLYO_UNITS[unit];
-        const change = (value) => L.withPlyoDose(state, exercise, value);
-        return h(
+      h('div', {}, h('h2', {}, L.trainingLabel(training)), trainingTotal(training)),
+      plan.map((exercise, i) => planCard(exercise, i)),
+      button('Add exercises', () => goTo('library')),
+      hasPlyo &&
+        h(
           'section',
           { class: 'card' },
+          h('h2', {}, 'Good to know about plyo'),
           h(
-            'div',
-            { class: 'line' },
-            h(
-              'div',
-              {},
-              h('h2', {}, label),
-              h(
-                'div',
-                { class: 'muted small' },
-                `${PLYO_LEVELS[level]} · ${L.aboutText(L.plyoExerciseSeconds(state, exercise))}`,
-              ),
-            ),
-            button('Remove', () => update(L.togglePlyo(state, plyoDay, exercise)), {
-              class: 'text',
-              'aria-label': `Remove ${label}`,
-            }),
+            'p',
+            { class: 'small' },
+            'New to this? Start with 3 to 5 easy exercises. Do them warmed up and with fresh legs, so before ' +
+              'the heavy lifts, and leave about two days between trainings with jumps. Stop a set when your ' +
+              'landings get heavy or slow, and skip jumping if something hurts.',
           ),
-          h(
-            'div',
-            { class: 'line' },
-            stepper('Sets', `${label} sets`, sets, L.SETS_RANGE, 1, (value) => change({ sets: value })),
-            stepper(u.label, `${label} ${u.label.toLowerCase()}`, amount, u.range, u.step, (value) =>
-              change({ amount: value }),
-            ),
-          ),
-        );
-      }),
-      button('Add exercises', () => goTo('plyoLibrary')),
-      h(
-        'section',
-        { class: 'card' },
-        h('h2', {}, 'Good to know'),
-        h(
-          'p',
-          { class: 'small' },
-          'New to this? Start with 3 to 5 easy exercises. Do them warmed up and with fresh legs, and ' +
-            'leave about two days between plyometric trainings. Stop a set when your landings get ' +
-            'heavy or slow, and skip jumping if something hurts.',
         ),
-        stepper(
-          'Rest after each set',
-          'plyo rest time',
-          plyo.restSeconds,
-          L.REST_RANGE,
-          L.REST_STEP,
-          (restSeconds) => L.withPlyo(state, { restSeconds }),
-          restLabel,
-        ),
-      ),
     );
   },
 
   /** All exercises, to add to or take out of one training. */
-  plyoLibrary() {
-    const plan = state.plyo.plans[plyoDay];
-    const chosen = (level) => Object.entries(PLYO_EXERCISES).filter(([, e]) => !level || e.level === level);
+  library() {
+    const plan = state.plans[training];
+    const typeOf = (exercise) => GROUPS[EXERCISES[exercise].group].type;
+    const chosenIn = (name) => plan.filter((exercise) => typeOf(exercise) === name).length;
+    const groups = Object.entries(GROUPS)
+      .filter(([, group]) => group.type === type)
+      .map(([name, group]) => ({
+        ...group,
+        exercises: Object.keys(EXERCISES).filter(
+          (exercise) => EXERCISES[exercise].group === name && (!level || EXERCISES[exercise].level === level),
+        ),
+      }))
+      .filter((group) => group.exercises.length > 0);
     return page(
-      `Plyo ${plyoDay} (${plan.length})`,
-      [['Done', () => goTo('plyoPlan')]],
+      `${L.trainingLabel(training)} (${plan.length})`,
+      [['Done', () => goTo('plan')]],
       h(
         'div',
-        { class: 'chips sticky' },
-        plyoTotal(plyoDay),
-        [[null, 'All'], ...Object.entries(PLYO_LEVELS)].map(([level, label]) =>
-          button(
-            label,
-            () => {
-              plyoLevel = level;
-              goTo('plyoLibrary');
-            },
-            { id: `level-${label}`, 'aria-pressed': `${level === plyoLevel}` },
-          ),
+        { class: 'sticky' },
+        trainingTotal(training),
+        chips(
+          'type',
+          Object.entries(TYPES).map(([name, label]) => [name, chosenIn(name) ? `${label} (${chosenIn(name)})` : label]),
+          type,
+          (name) => {
+            type = name;
+            goTo('library');
+          },
         ),
+        chips('level', [[null, 'All levels'], ...Object.entries(LEVELS)], level, (name) => {
+          level = name;
+          goTo('library');
+        }),
       ),
-      Object.entries(PLYO_GROUPS).map(([group, { label: title, benefit }]) => {
-        const exercises = chosen(plyoLevel).filter(([, e]) => e.group === group);
-        if (exercises.length === 0) return null;
-        return [
-          h('div', {}, h('h2', {}, title), h('div', { class: 'muted small' }, benefit)),
-          exercises.map(([exercise, { label, level }]) => {
-            const { sets, amount } = L.plyoDose(state, exercise);
-            const added = plan.includes(exercise);
-            return h(
-              'section',
-              { class: 'card' },
-              h(
-                'div',
-                { class: 'line' },
-                h(
-                  'div',
-                  {},
-                  h('div', {}, label),
-                  h(
-                    'div',
-                    { class: 'muted small' },
-                    `${PLYO_LEVELS[level]} · ${L.doseText(exercise, sets, amount)} · ` +
-                      L.aboutText(L.plyoExerciseSeconds(state, exercise)),
-                  ),
-                ),
-                h(
-                  'div',
-                  { class: 'chips' },
-                  button(added ? '✓ Added' : 'Add', () => update(L.togglePlyo(state, plyoDay, exercise)), {
-                    id: `add-${exercise}`,
-                    'aria-pressed': `${added}`,
-                    'aria-label': `Add ${label}`,
-                  }),
-                ),
-              ),
-              plyoFigure(exercise, false),
-              plyoInstructions(exercise),
-            );
-          }),
-        ];
-      }),
+      groups.length === 0 && h('p', {}, 'No exercises of this level here.'),
+      groups.map(({ label, benefit, exercises }) => [
+        h('div', {}, h('h2', {}, label), h('div', { class: 'muted small' }, benefit)),
+        exercises.map(libraryCard),
+      ]),
     );
   },
-
+  /** Shown right after finishing: what each exercise is next time, and why. */
   summary() {
     const workout = state.history.at(-1);
     const earlier = state.history.slice(0, -1);
@@ -448,33 +404,29 @@ const screens = {
         { class: 'card' },
         h('h2', {}, 'Next time'),
         workout.exercises.map((log) => {
-          const now = state.settings[log.exercise].weightKg;
+          const { label } = EXERCISES[log.exercise];
+          const done = log.sets.filter((r) => r === 'DONE').length;
+          const { weightKg, sets, amount } = L.settingsFor(state, log.exercise);
+          if (log.weightKg === null) {
+            const result = L.succeeded(log) ? 'All sets done' : `${done} of ${log.sets.length} sets done`;
+            return exerciseLine(label, result, L.doseText(log.exercise, sets, amount));
+          }
           return exerciseLine(
-            L.EXERCISES[log.exercise],
+            label,
             L.succeeded(log)
               ? 'All sets done'
               : `Failed ${L.failureCount(log, earlier)} of ${L.FAILURES_BEFORE_DECREASE}`,
-            now === log.weightKg ? `${now} kg` : `${log.weightKg} → ${now} kg`,
+            weightKg === log.weightKg ? `${weightKg} kg` : `${log.weightKg} → ${weightKg} kg`,
           );
         }),
       ),
       button('Done', () => goTo('home')),
     );
   },
-
   history() {
     const symbols = { PENDING: '–', DONE: '✓', FAILED: '✕' };
-    // Barbell and plyometric trainings together, with the newest first.
-    const entries = [
-      ...state.history.map((w) => ({ ...w, title: L.TRAININGS[w.training].label, line: logLine })),
-      ...state.plyo.history.map((w) => ({
-        ...w,
-        title: `Plyo ${w.day}`,
-        line: (log) => plyoLine(log.exercise, log.sets.length, log.amount),
-      })),
-    ]
-      .reverse()
-      .sort((a, b) => b.finishedAt - a.finishedAt);
+    // The newest first.
+    const entries = [...state.history].reverse();
     return page(
       'History',
       [['Home', () => goTo('home')]],
@@ -487,14 +439,14 @@ const screens = {
             'div',
             {},
             h('div', { class: 'label' }, formatDate(workout.finishedAt)),
-            h('h2', {}, workout.title),
+            h('h2', {}, workout.label),
           ),
           workout.exercises.map((log) => {
             const done = log.sets.filter((r) => r === 'DONE').length;
             return h(
               'div',
               {},
-              workout.line(log),
+              logLine(log),
               h(
                 'div',
                 { role: 'img', 'aria-label': `${done} of ${log.sets.length} sets done` },
@@ -511,40 +463,56 @@ const screens = {
     return page(
       'Settings',
       [['Done', () => goTo('home')]],
-      state.active &&
-        h('p', { class: 'small' }, 'You have a training in progress. New weights, sets and reps apply from the next one.'),
-      Object.entries(L.EXERCISES).map(([exercise, name]) => {
-        const s = state.settings[exercise];
-        const change = (value) => L.withSettings(state, exercise, value);
-        return h(
-          'section',
-          { class: 'card' },
-          h('h2', {}, name),
-          weightField(`${name} weight in kg, including the bar`, 'Weight in kg, including the bar', s.weightKg, (weightKg) =>
-            change({ weightKg }),
-          ),
-          h(
+      h(
+        'section',
+        { class: 'card' },
+        h('h2', {}, 'Trainings'),
+        stepper(
+          'Number of trainings',
+          'number of trainings',
+          state.count,
+          L.COUNT_RANGE,
+          1,
+          (count) => ({ ...state, count }),
+        ),
+        h('p', { class: 'small muted' }, 'They take turns. If you lower the number, the last ones keep their exercises.'),
+        L.trainingsInUse(state).map((name) => {
+          const { length } = state.plans[name];
+          return h(
             'div',
             { class: 'line' },
-            stepper('Sets', `${name} sets`, s.sets, L.SETS_RANGE, 1, (sets) => change({ sets })),
-            stepper('Reps', `${name} reps`, s.reps, L.REPS_RANGE, 1, (reps) => change({ reps })),
-          ),
-        );
-      }),
+            h(
+              'div',
+              {},
+              h('div', {}, L.trainingLabel(name)),
+              h('div', { class: 'muted small' }, length === 1 ? '1 exercise' : `${length} exercises`),
+            ),
+            button('Change', () => openPlan(name), { class: 'text', 'aria-label': `Change ${L.trainingLabel(name)}` }),
+          );
+        }),
+      ),
       h(
         'section',
         { class: 'card' },
         h('h2', {}, 'Rest timer'),
         stepper(
-          'Rest after each set',
-          'rest time',
+          'Rest after a set with weights',
+          'rest time with weights',
           state.restSeconds,
           L.REST_RANGE,
           L.REST_STEP,
           (restSeconds) => ({ ...state, restSeconds }),
           restLabel,
         ),
-        h('p', { class: 'small muted' }, 'You only hear the timer while Barbell is open on your screen.'),
+        stepper(
+          'Rest after other sets',
+          'other rest time',
+          state.lightRestSeconds,
+          L.REST_RANGE,
+          L.REST_STEP,
+          (lightRestSeconds) => ({ ...state, lightRestSeconds }),
+          restLabel,
+        ),        h('p', { class: 'small muted' }, 'You only hear the timer while Barbell is open on your screen.'),
       ),
       h(
         'section',
@@ -591,42 +559,94 @@ const screens = {
   },
 };
 
-/** The plyometrics part of the home screen. */
-function plyoHomeCard() {
-  const { active, plans } = state.plyo;
-  const day = active?.day ?? L.nextPlyoDay(state);
-  const openPlan = () => {
-    plyoDay = L.nextPlyoDay(state) ?? 'A';
-    goTo('plyoPlan');
-  };
+/** One exercise in the training that is being changed. */
+function planCard(exercise, index) {
+  const { label, level: difficulty, unit, weighted } = EXERCISES[exercise];
+  const { weightKg, sets, amount } = L.settingsFor(state, exercise);
+  const u = UNITS[unit];
+  const change = (value) => L.withSettings(state, exercise, value);
+  const others = L.trainingsInUse(state).filter((name) => name !== training && state.plans[name].includes(exercise));
   return h(
     'section',
     { class: 'card' },
-    h('div', { class: 'label' }, active ? 'Plyometrics in progress' : 'Plyometrics for runners'),
-    h('h2', {}, day ? `Plyo ${day}` : 'Plyo A and B'),
-    !day && [
-      h('p', { class: 'small' }, `Make your own two trainings from ${Object.keys(PLYO_EXERCISES).length} exercises.`),
-      button('Choose exercises', openPlan),
-    ],
-    day && [
-      !active && plyoTotal(day),
-      active
-        ? active.exercises.map((log) => plyoLine(log.exercise, log.sets.length, log.amount))
-        : plans[day].map((exercise) => {
-            const { sets, amount } = L.plyoDose(state, exercise);
-            return plyoLine(exercise, sets, amount);
+    h(
+      'div',
+      { class: 'line' },
+      h(
+        'div',
+        {},
+        h('h2', {}, label),
+        h('div', { class: 'muted small' }, `${LEVELS[difficulty]} · ${L.aboutText(L.exerciseSeconds(state, exercise))}`),
+      ),
+      h(
+        'div',
+        { class: 'actions' },
+        index > 0 &&
+          button('↑', () => update(L.moveUp(state, training, exercise)), {
+            class: 'text',
+            id: `up-${exercise}`,
+            'aria-label': `Move ${label} up`,
           }),
-      button(`${active ? 'Continue' : 'Start'} Plyo ${day}`, () => {
-        save(L.startPlyo(state));
-        goTo('plyoWorkout');
-      }),
-      button('Change exercises', openPlan, { class: 'text' }),
-    ],
+        button('Remove', () => update(L.toggleExercise(state, training, exercise)), {
+          class: 'text',
+          'aria-label': `Remove ${label}`,
+        }),
+      ),
+    ),
+    weighted &&
+      weightField(`${label} weight in kg, including the bar`, 'Weight in kg, including the bar', weightKg, (kg) =>
+        change({ weightKg: kg }),
+      ),
+    h(
+      'div',
+      { class: 'line' },
+      stepper('Sets', `${label} sets`, sets, L.SETS_RANGE, 1, (value) => change({ sets: value })),
+      stepper(u.label, `${label} ${u.label.toLowerCase()}`, amount, u.range, u.step, (value) => change({ amount: value })),
+    ),
+    others.length > 0 &&
+      h('p', { class: 'small muted' }, `Also in ${others.map(L.trainingLabel).join(' and ')}. Changes here apply there too.`),
   );
 }
 
-/** The buttons at the end of a training. `discard` returns the state without the training. */
-function finishButtons(label, pending, finish, discard) {
+/** One exercise to choose. */
+function libraryCard(exercise) {
+  const { label, level: difficulty } = EXERCISES[exercise];
+  const { sets, amount } = L.settingsFor(state, exercise);
+  const added = state.plans[training].includes(exercise);
+  return h(
+    'section',
+    { class: 'card' },
+    h(
+      'div',
+      { class: 'line' },
+      h(
+        'div',
+        {},
+        h('div', {}, label),
+        h(
+          'div',
+          { class: 'muted small' },
+          `${LEVELS[difficulty]} · ${L.doseText(exercise, sets, amount)} · ${L.aboutText(L.exerciseSeconds(state, exercise))}`,
+        ),
+      ),
+      h(
+        'div',
+        { class: 'chips' },
+        button(added ? '✓ Added' : 'Add', () => update(L.toggleExercise(state, training, exercise)), {
+          id: `add-${exercise}`,
+          'aria-pressed': `${added}`,
+          'aria-label': `Add ${label}`,
+        }),
+      ),
+    ),
+    exerciseFigure(exercise, false),
+    instructions(exercise),
+  );
+}
+
+/** The buttons at the end of a training. */
+function finishButtons(workout, finish) {
+  const pending = L.pendingSets(workout);
   return [
     button('Finish training', () => {
       if (pending === 0) finish();
@@ -639,12 +659,12 @@ function finishButtons(label, pending, finish, discard) {
     button(
       'Discard training',
       () =>
-        showDialog('Discard training?', `The sets you marked are deleted, and ${label} stays next.`, [
+        showDialog('Discard training?', `The sets you marked are deleted, and ${workout.label} stays next.`, [
           ['Keep training', () => {}],
           [
             'Discard',
             () => {
-              save(discard(state));
+              save(L.discardWorkout(state));
               goTo('home');
             },
             'danger',
@@ -654,20 +674,19 @@ function finishButtons(label, pending, finish, discard) {
     ),
   ];
 }
-
 function restLabel(seconds) {
   return seconds === 0 ? 'Off' : L.formatDuration(seconds);
 }
 
-function setButton(exercise, name, index, result, tap) {
+function setButton(exercise, index, result) {
   const status = { PENDING: 'not marked', DONE: 'done', FAILED: 'failed' }[result];
   return button(
     { PENDING: `${index + 1}`, DONE: '✓', FAILED: '✕' }[result],
     () => {
       prepareSound();
-      update(tap(state, exercise, index, Date.now()));
+      update(L.tapSet(state, exercise, index, Date.now()));
     },
-    { class: result, id: `${exercise}-${index}`, 'aria-label': `${name} set ${index + 1}, ${status}` },
+    { class: result, id: `${exercise}-${index}`, 'aria-label': `${EXERCISES[exercise].label} set ${index + 1}, ${status}` },
   );
 }
 
@@ -721,7 +740,6 @@ function formatDate(time) {
 
 function render() {
   if (screen === 'workout' && !state.active) screen = 'home';
-  if (screen === 'plyoWorkout' && !state.plyo.active) screen = 'home';
   const focused = document.activeElement?.id;
   const scroll = window.scrollY;
   app.replaceChildren(...screens[screen]());
@@ -748,10 +766,6 @@ async function exportBackup() {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-function finishedCount({ history, plyo }) {
-  return history.length + plyo.history.length;
-}
-
 function importBackup() {
   const input = h('input', {
     type: 'file',
@@ -768,8 +782,8 @@ function importBackup() {
       }
       showDialog(
         'Replace everything?',
-        `The backup has ${finishedCount(imported)} finished trainings. It replaces the ` +
-          `${finishedCount(state)} on this phone, and your settings.`,
+        `The backup has ${imported.history.length} finished trainings. It replaces the ` +
+          `${state.history.length} on this phone, and your settings.`,
         [
           ['Cancel', () => {}],
           [
@@ -820,7 +834,7 @@ function beep() {
 function updateRest() {
   const { restEndsAt } = state;
   const resting = restEndsAt !== null;
-  const visible = resting && (screen === 'workout' || screen === 'plyoWorkout');
+  const visible = resting && screen === 'workout';
   restBar.hidden = !visible;
   document.body.classList.toggle('resting', visible);
   keepScreenOn(resting && Date.now() < restEndsAt);
@@ -905,10 +919,10 @@ navigator.storage?.persist?.();
 keepUpToDate();
 render();
 // The app works without the figures, so they don't hold it up.
-fetch('moves/plyo-moves.json')
+fetch('moves/moves.json')
   .then((response) => response.json())
   .then((loaded) => {
     moves = loaded;
-    if (screen === 'plyoLibrary' || screen === 'plyoWorkout') render();
+    if (screen === 'library' || screen === 'workout') render();
   })
   .catch(() => {});

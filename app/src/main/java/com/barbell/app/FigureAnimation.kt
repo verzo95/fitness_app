@@ -45,9 +45,9 @@ private const val DP_PER_UNIT = 0.85
 
 /** A moving figure that shows the exercise. Tapping it starts or stops it. */
 @Composable
-fun PlyoAnimation(exercise: PlyoExercise, autoplay: Boolean) {
+fun ExerciseFigure(exercise: Exercise, autoplay: Boolean) {
     val context = LocalContext.current.applicationContext
-    val move = remember { PlyoMoves.get(context) }[exercise] ?: return
+    val move = remember { Moves.get(context) }[exercise] ?: return
     // Zero if animations are turned off on the phone.
     val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     var playing by rememberSaveable(exercise) { mutableStateOf(autoplay && motion > 0f) }
@@ -98,6 +98,13 @@ fun PlyoAnimation(exercise: PlyoExercise, autoplay: Boolean) {
                 if (!it.isLine) drawRoundRect(colors.primary, corner, size, rounding, Stroke(unit))
             }
         }
+        move.lines.forEach { (from, to) ->
+            if (from == to) {
+                drawCircle(colors.primary, BAR_RADIUS.toFloat() * unit, at(from))
+            } else {
+                drawLine(colors.primary, at(from), at(to), 5 * unit, StrokeCap.Round)
+            }
+        }
         /** The hill or the stairs, filled down to the bottom. */
         fun earth(top: List<Joint>) {
             val path = Path().apply {
@@ -144,8 +151,14 @@ fun PlyoAnimation(exercise: PlyoExercise, autoplay: Boolean) {
         limb(figure.nearLeg, 8, colors.onSurface)
         limb(figure.torso, 11, colors.onSurface)
         drawCircle(colors.onSurface, HEAD_RADIUS.toFloat() * unit, at(figure.head))
+        figure.band?.let { limb(it, 3, colors.primary) }
         limb(figure.nearArm, 6, colors.primary)
         if (move.front) limb(figure.farArm, 6, colors.primary)
+        if (move.barbell) {
+            val radius = PLATE_RADIUS.toFloat() * unit
+            drawCircle(colors.primary, radius, at(figure.nearArm.last()), alpha = 0.25f)
+            drawCircle(colors.primary, radius, at(figure.nearArm.last()), style = Stroke(3 * unit))
+        }
         figure.rope?.map(::at)?.let { (left, pullLeft, pullRight, right) ->
             val path = Path().apply {
                 moveTo(left.x, left.y)
@@ -169,9 +182,9 @@ fun PlyoAnimation(exercise: PlyoExercise, autoplay: Boolean) {
 }
 
 /** Reads the movements only once. */
-private object PlyoMoves {
-    private var moves: Map<PlyoExercise, PlyoMove>? = null
+private object Moves {
+    private var moves: Map<Exercise, Move>? = null
 
-    fun get(context: Context): Map<PlyoExercise, PlyoMove> =
-        moves ?: loadPlyoMoves(context).also { moves = it }
+    fun get(context: Context): Map<Exercise, Move> =
+        moves ?: loadMoves(context).also { moves = it }
 }

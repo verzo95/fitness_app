@@ -151,7 +151,15 @@ button.outlined {
   color: var(--primary);
 }
 
+.actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
 .sticky {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -220,6 +228,23 @@ button.figure:active {
   stroke-width: 4;
 }
 
+.figure .bar {
+  stroke: var(--primary);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.figure polyline.band {
+  stroke: var(--primary);
+}
+
+.figure .plate {
+  fill: var(--primary);
+  fill-opacity: 0.25;
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+
 .figure .rope {
   fill: none;
   stroke: var(--primary);
@@ -263,10 +288,6 @@ button.figure:active {
 .sets button.FAILED {
   background: var(--error);
   color: var(--on-error);
-}
-
-.chips .total {
-  flex-basis: 100%;
 }
 
 .chips button {

@@ -1,6 +1,6 @@
-// Works out where the moving figure's joints are. The Android app does the same, in PlyoFigure.kt.
+// Works out where the moving figure's joints are. The Android app does the same, in Figure.kt.
 //
-// Both use moves/plyo-moves.json. Per exercise it has:
+// Both use moves/moves.json. Per exercise it has:
 //   view      'side' (moving to the right) or 'front'
 //   time      seconds until the movement repeats, or until the other leg's turn if `mirror` is set
 //   still     the moment to show while the figure stands still
@@ -13,10 +13,17 @@
 //   rise      how high one stair is. `travel` is then how deep it is.
 //   rope      true for a jump rope, which passes under the feet halfway
 //   approach  front view only: how fast the line on the ground comes towards you
-//   poses     [time, hip x, hip y, lean, near ankle x, y, toes down, far ankle x, y, toes down,
+//   straight  true if almost straight legs should be drawn straight, as in a plank
+//   lines     bars and other thin things, as [from x, from y, to x, to y]. A bar seen from its end has both the same.
+//   hands     'place' if the poses say where the hands are, instead of the angles of the arms. With
+//             'shoulder' that is measured from the shoulders. `elbow` is then -1 to bend it the other way.
+//   barbell   true for a barbell in the hands, seen from its end
+//   band      where a stretchy band hangs, as [x, y]. It goes around the feet.
+//   head      the angle of the head, if it is not in line with the body//   poses     [time, hip x, hip y, lean, near ankle x, y, toes down, far ankle x, y, toes down,
 //              near upper arm, near forearm, far upper arm, far forearm]
 //             or, with both sides doing the same,
 //             [time, hip x, hip y, lean, ankle x, y, toes down, upper arm, forearm]
+//             With `hands`, the two numbers of each arm are the hand's x and y.
 // Positions are measured from the ground, and angles are in degrees. Arm angles start from hanging down.
 // In the front view, 'near' is the leg on the right of the screen.
 //
@@ -46,9 +53,12 @@ export const roundTime = (move) => move.time * (move.mirror ? 2 : 1);
 function bothSides(move, pose) {
   if (pose.length > 9) return pose;
   const [t, x, y, lean, ax, ay, pitch, upper, fore] = pose;
+  const far = move.straight ? 0 : 4;
   return move.view === 'front'
-    ? [t, x, y, lean, ax + 6, ay, pitch, ax - 6, ay, pitch, upper, fore, -upper, -fore]
-    : [t, x, y, lean, ax, ay, pitch, ax + 4, ay, pitch, upper, fore, upper - 4, fore - 4];
+    ? [t, x, y, lean, ax + 6, ay, pitch, ax - 6, ay, pitch, upper, fore, -upper, move.hands ? fore : -fore]
+    : move.hands
+    ? [t, x, y, lean, ax, ay, pitch, ax + far, ay, pitch, upper, fore, upper + 2, fore]
+    : [t, x, y, lean, ax, ay, pitch, ax + far, ay, pitch, upper, fore, upper - 4, fore - 4];
 }
 
 function otherSide(move, [t, x, y, lean, nx, ny, np, fx, fy, fp, nu, nf, fu, ff]) {
@@ -111,7 +121,7 @@ export function figureAt(move, seconds) {
   const front = move.view === 'front';
   /** From a place in the world to a place on the screen. */
   const place = (px, py) => [px - camera, py - cameraY + slope * (px - camera)];
-  const up = (from, length) => [from[0] + length * Math.sin(rad(lean)), from[1] + length * Math.cos(rad(lean))];
+  const up = (from, length, angle = lean) => [from[0] + length * Math.sin(rad(angle)), from[1] + length * Math.cos(rad(angle))];
   const down = (from, length, angle) => [from[0] + length * Math.sin(rad(angle)), from[1] - length * Math.cos(rad(angle))];
   const hip = place(x, hipY);
   const neck = up(hip, TORSO);
@@ -123,7 +133,8 @@ export function figureAt(move, seconds) {
     const [dx, dy] = [ankle[0] - start[0], ankle[1] - start[1]];
     const distance = Math.hypot(dx, dy);
     // From the front, most of the bend points at you, so little of it shows.
-    const bend = Math.sqrt(Math.max(0, THIGH * SHIN - (distance / 2) ** 2)) * (front ? 0.35 * side : 1);
+    let bend = Math.sqrt(Math.max(0, THIGH * SHIN - (distance / 2) ** 2)) * (front ? 0.35 * side : 1);
+    if (move.straight) bend *= Math.min(1, Math.max(0, (THIGH + SHIN - distance) / 6));
     const knee = [start[0] + dx / 2 - (dy / distance) * bend, start[1] + dy / 2 + (dx / distance) * bend];
     const angle = rad(pitch) - Math.atan(slope);
     const forward = front ? 5 * side : FOOT * Math.cos(angle);
@@ -131,7 +142,13 @@ export function figureAt(move, seconds) {
   };
   const arm = (upper, fore, side) => {
     const shoulder = front ? [neck[0] + 9 * side, neck[1] - 3] : neck;
-    const elbow = down(shoulder, UPPER_ARM, upper);
+    if (move.hands) {
+      const hand = move.hands === 'shoulder' ? [neck[0] + upper, neck[1] + fore] : place(upper, fore);
+      const [dx, dy] = [hand[0] - shoulder[0], hand[1] - shoulder[1]];
+      const distance = Math.hypot(dx, dy);
+      const bend = Math.sqrt(Math.max(0, UPPER_ARM * FOREARM - (distance / 2) ** 2)) * (move.elbow ?? 1) * (front ? side : 1);
+      return [shoulder, [shoulder[0] + dx / 2 + (dy / distance) * bend, shoulder[1] + dy / 2 - (dx / distance) * bend], hand];
+    }    const elbow = down(shoulder, UPPER_ARM, upper);
     return [shoulder, elbow, down(elbow, FOREARM, fore)];
   };
   const figure = {
@@ -140,12 +157,13 @@ export function figureAt(move, seconds) {
     /** From 0 to 1, how far this round is. */
     progress: time / round,
     torso: [hip, neck],
-    head: up(neck, HEAD),
+    head: up(neck, HEAD, move.head),
     nearLeg: leg(nx, ny, np, 1),
     farLeg: leg(fx, fy, fp, -1),
     nearArm: arm(nu, nf, 1),
     farArm: arm(fu, ff, -1),
   };
+  if (move.band) figure.band = [move.band, figure.farLeg[2], figure.nearLeg[2], move.band];
   if (move.rope) figure.rope = ropeBetween(figure.farArm[2], figure.nearArm[2], figure.progress);
   return figure;
 }
@@ -173,6 +191,10 @@ const LINE_DEPTH = 4;
 const STRIPE_SPACING = 15;
 /** The same for every exercise, so the figure always has the same size. */
 const PIXELS_PER_UNIT = 0.85;
+/** Half the size of the biggest plate on the bar. */
+const PLATE_RADIUS = 16;
+/** A pull-up bar seen from its end. */
+const BAR_RADIUS = 6;
 
 function svg(tag, attributes, parent) {
   const element = document.createElementNS(SVG, tag);
@@ -212,6 +234,10 @@ export function createFigure(move) {
       return { x: box.x + round * (move.travel ?? 0), element: svg('rect', shape, root) };
     }),
   );
+  for (const [fromX, fromY, toX, toY] of move.lines ?? []) {
+    if (fromX === toX && fromY === toY) svg('circle', { class: 'line', cx: fromX, cy: y(fromY), r: BAR_RADIUS }, root);
+    else svg('path', { class: 'bar', d: `M${fromX} ${y(fromY)}L${toX} ${y(toY)}` }, root);
+  }
   const stairs = move.rise && svg('path', { class: 'prop' }, root);
   if (slope) {
     const [left, right] = [-WIDTH / 2, WIDTH / 2];
@@ -224,8 +250,10 @@ export function createFigure(move) {
   parts.nearLeg = line('', 8);
   parts.torso = line('', 11);
   const head = svg('circle', { class: 'head', r: HEAD_RADIUS }, root);
+  if (move.band) parts.band = line('band', 3);
   parts.nearArm = line('arm', 6);
   if (front) root.append(parts.farArm);
+  const plate = move.barbell && svg('circle', { class: 'plate', r: PLATE_RADIUS }, root);
   const rope = move.rope && svg('path', { class: 'rope' }, root);
 
   const draw = (seconds) => {
@@ -235,6 +263,10 @@ export function createFigure(move) {
     }
     head.setAttribute('cx', figure.head[0].toFixed(1));
     head.setAttribute('cy', y(figure.head[1]));
+    if (plate) {
+      plate.setAttribute('cx', figure.nearArm[2][0].toFixed(1));
+      plate.setAttribute('cy', y(figure.nearArm[2][1]));
+    }
     for (const box of boxes) box.element.setAttribute('x', (box.x - figure.camera).toFixed(1));
     if (marks) {
       let d = '';

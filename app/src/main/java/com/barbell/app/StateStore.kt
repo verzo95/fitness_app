@@ -18,7 +18,7 @@ class StateStore(private val file: File) {
             return AppState()
         }
         return try {
-            decodeState(text)
+            decodeState(text).also { if (JSONObject(text).getInt("version") == 1) keepVersion1() }
         } catch (_: JSONException) {
             startFreshKeepingCopy()
         } catch (_: IllegalArgumentException) {
@@ -37,6 +37,12 @@ class StateStore(private val file: File) {
         }
     }
 
+    /** The file from before trainings could hold any exercise stays as a copy. */
+    private fun keepVersion1() {
+        val copy = File(file.path + ".version-1")
+        if (!copy.exists()) file.copyTo(copy)
+    }
+
     /** An unreadable file is set aside, so the training data in it can still be recovered. */
     private fun startFreshKeepingCopy(): AppState {
         file.copyTo(File(file.path + ".unreadable-" + System.currentTimeMillis()))
@@ -45,15 +51,25 @@ class StateStore(private val file: File) {
 }
 
 fun encodeState(state: AppState): String = JSONObject()
-    .put("version", 1)
-    .put("nextTraining", state.nextTraining.name)
+    .put("version", 2)
+    .put("count", state.count)
+    .put("next", state.next.name)
+    .put(
+        "plans",
+        JSONObject().apply {
+            state.plans.forEach { (training, plan) -> put(training.name, JSONArray(plan.map { it.name })) }
+        },
+    )
     .put(
         "settings",
         JSONObject().apply {
             state.settings.forEach { (exercise, s) ->
                 put(
                     exercise.name,
-                    JSONObject().put("weightKg", s.weightKg).put("sets", s.sets).put("reps", s.reps),
+                    JSONObject()
+                        .put("weightKg", s.weightKg ?: JSONObject.NULL)
+                        .put("sets", s.sets)
+                        .put("amount", s.amount),
                 )
             }
         },
@@ -61,75 +77,40 @@ fun encodeState(state: AppState): String = JSONObject()
     .put("active", state.active?.let(::encodeWorkout) ?: JSONObject.NULL)
     .put("history", JSONArray(state.history.map(::encodeWorkout)))
     .put("restSeconds", state.restSeconds)
+    .put("lightRestSeconds", state.lightRestSeconds)
     .put("restEndsAt", state.restEndsAt ?: JSONObject.NULL)
     .put("barKg", state.barKg)
     .put("plates", JSONArray(state.plates.toList()))
-    .put("plyo", encodePlyo(state.plyo))
     .toString()
 
-fun decodeState(text: String): AppState {
+fun decodeState(text: String, now: Long = System.currentTimeMillis()): AppState {
     val json = JSONObject(text)
+    val version = json.getInt("version")
+    if (version == 1) return decodeVersion1(json, now)
+    require(version == 2) { "Unknown version $version" }
+    val plans = json.getJSONObject("plans")
     val settings = json.getJSONObject("settings")
-    val defaults = AppState()
     return AppState(
-        settings = Exercise.entries.associateWith {
-            val s = settings.getJSONObject(it.name)
-            ExerciseSettings(s.getDouble("weightKg"), s.getInt("sets"), s.getInt("reps"))
+        count = json.getInt("count").also { require(it in COUNT_RANGE) },
+        next = Training.valueOf(json.getString("next")),
+        plans = Training.entries.associateWith { plans.getJSONArray(it.name).strings().map(Exercise::valueOf) },
+        settings = settings.keys().asSequence().associate { name ->
+            val s = settings.getJSONObject(name)
+            Exercise.valueOf(name) to ExerciseSettings(s.weight(), s.getInt("sets"), s.getInt("amount"))
         },
-        nextTraining = Training.valueOf(json.getString("nextTraining")),
         active = if (json.isNull("active")) null else decodeWorkout(json.getJSONObject("active")),
         history = json.getJSONArray("history").objects().map(::decodeWorkout),
-        // Added later, so files saved by older versions don't have these.
-        restSeconds = json.optInt("restSeconds", defaults.restSeconds),
-        restEndsAt = if (json.isNull("restEndsAt")) null else json.getLong("restEndsAt"),
-        barKg = json.optDouble("barKg", defaults.barKg),
-        plates = json.optJSONArray("plates")
-            ?.let { sizes -> List(sizes.length()) { sizes.getDouble(it) }.toSet() }
-            ?: defaults.plates,
-        plyo = json.optJSONObject("plyo")?.let(::decodePlyo) ?: defaults.plyo,
-    )
-}
-
-private fun encodePlyo(plyo: PlyoState): JSONObject = JSONObject()
-    .put(
-        "plans",
-        JSONObject().apply {
-            plyo.plans.forEach { (day, plan) -> put(day.name, JSONArray(plan.map { it.name })) }
-        },
-    )
-    .put(
-        "doses",
-        JSONObject().apply {
-            plyo.doses.forEach { (exercise, dose) ->
-                put(exercise.name, JSONObject().put("sets", dose.sets).put("amount", dose.amount))
-            }
-        },
-    )
-    .put("next", plyo.next.name)
-    .put("active", plyo.active?.let(::encodePlyoWorkout) ?: JSONObject.NULL)
-    .put("history", JSONArray(plyo.history.map(::encodePlyoWorkout)))
-    .put("restSeconds", plyo.restSeconds)
-
-private fun decodePlyo(json: JSONObject): PlyoState {
-    val plans = json.getJSONObject("plans")
-    val doses = json.getJSONObject("doses")
-    return PlyoState(
-        plans = PlyoDay.entries.associateWith { day ->
-            plans.getJSONArray(day.name).strings().map(PlyoExercise::valueOf)
-        },
-        doses = doses.keys().asSequence().associate { name ->
-            val dose = doses.getJSONObject(name)
-            PlyoExercise.valueOf(name) to PlyoDose(dose.getInt("sets"), dose.getInt("amount"))
-        },
-        next = PlyoDay.valueOf(json.getString("next")),
-        active = if (json.isNull("active")) null else decodePlyoWorkout(json.getJSONObject("active")),
-        history = json.getJSONArray("history").objects().map(::decodePlyoWorkout),
         restSeconds = json.getInt("restSeconds"),
+        lightRestSeconds = json.getInt("lightRestSeconds"),
+        restEndsAt = if (json.isNull("restEndsAt")) null else json.getLong("restEndsAt"),
+        barKg = json.getDouble("barKg"),
+        plates = json.getJSONArray("plates").doubles().toSet(),
     )
 }
 
-private fun encodePlyoWorkout(workout: PlyoWorkout): JSONObject = JSONObject()
-    .put("day", workout.day.name)
+private fun encodeWorkout(workout: Workout): JSONObject = JSONObject()
+    .put("training", workout.training.name)
+    .put("label", workout.label)
     .put("finishedAt", workout.finishedAt ?: JSONObject.NULL)
     .put(
         "exercises",
@@ -137,54 +118,93 @@ private fun encodePlyoWorkout(workout: PlyoWorkout): JSONObject = JSONObject()
             workout.exercises.map { log ->
                 JSONObject()
                     .put("exercise", log.exercise.name)
+                    .put("weightKg", log.weightKg ?: JSONObject.NULL)
                     .put("amount", log.amount)
                     .put("sets", JSONArray(log.sets.map { it.name }))
             },
         ),
     )
 
-private fun decodePlyoWorkout(json: JSONObject) = PlyoWorkout(
-    day = PlyoDay.valueOf(json.getString("day")),
-    finishedAt = if (json.isNull("finishedAt")) null else json.getLong("finishedAt"),
-    exercises = json.getJSONArray("exercises").objects().map { log ->
-        PlyoLog(
-            exercise = PlyoExercise.valueOf(log.getString("exercise")),
-            amount = log.getInt("amount"),
+private fun decodeWorkout(json: JSONObject): Workout {
+    val training = Training.valueOf(json.getString("training"))
+    return json.workout(training, json.getString("label"), amountName = "amount")
+}
+
+private fun JSONObject.workout(training: Training, label: String, amountName: String) = Workout(
+    training = training,
+    label = label,
+    finishedAt = if (isNull("finishedAt")) null else getLong("finishedAt"),
+    exercises = getJSONArray("exercises").objects().map { log ->
+        ExerciseLog(
+            exercise = Exercise.valueOf(log.getString("exercise")),
+            weightKg = log.weight(),
+            amount = log.getInt(amountName),
             sets = log.getJSONArray("sets").strings().map(SetResult::valueOf),
         )
     },
 )
 
-private fun encodeWorkout(workout: Workout): JSONObject = JSONObject()
-    .put("training", workout.training.name)
-    .put("finishedAt", workout.finishedAt ?: JSONObject.NULL)
-    .put(
-        "exercises",
-        JSONArray(
-            workout.exercises.map { log ->
-                JSONObject()
-                    .put("exercise", log.exercise.name)
-                    .put("weightKg", log.weightKg)
-                    .put("reps", log.reps)
-                    .put("sets", JSONArray(log.sets.map { it.name }))
-            },
-        ),
+/**
+ * Before version 2 there were two fixed barbell trainings, and separately Plyo A and B.
+ * The plyo trainings that had exercises become Training C and D. Nothing else changes.
+ */
+private fun decodeVersion1(json: JSONObject, now: Long): AppState {
+    val defaults = AppState()
+    val plyo = json.optJSONObject("plyo")
+    val days = listOf("A", "B")
+        .associateWith { plyo?.getJSONObject("plans")?.getJSONArray(it)?.strings().orEmpty().map(Exercise::valueOf) }
+        .filterValues { it.isNotEmpty() }
+    val trainings = days.keys.zip(listOf(Training.C, Training.D)).toMap()
+
+    val lifts = json.getJSONObject("settings")
+    val settings = lifts.keys().asSequence().associate { name ->
+        val s = lifts.getJSONObject(name)
+        Exercise.valueOf(name) to ExerciseSettings(s.getDouble("weightKg"), s.getInt("sets"), s.getInt("reps"))
+    }
+    val doses = plyo?.getJSONObject("doses")
+    val plyoSettings = doses?.keys()?.asSequence().orEmpty().associate { name ->
+        val dose = doses!!.getJSONObject(name)
+        Exercise.valueOf(name) to ExerciseSettings(null, dose.getInt("sets"), dose.getInt("amount"))
+    }
+
+    fun barbell(workout: JSONObject): Workout {
+        val training = Training.valueOf(workout.getString("training"))
+        return workout.workout(training, training.label, amountName = "reps")
+    }
+
+    fun plyometric(workout: JSONObject): Workout {
+        val day = workout.getString("day")
+        return workout.workout(trainings[day] ?: Training.C, "Plyo $day", amountName = "amount")
+    }
+
+    val active = if (json.isNull("active")) null else barbell(json.getJSONObject("active"))
+    val activePlyo = if (plyo == null || plyo.isNull("active")) null else plyometric(plyo.getJSONObject("active"))
+    // Only one training can be in progress now. If there were two, the plyo one is saved as it is.
+    val saved = activePlyo
+        ?.takeIf { active != null && it.pendingSets < it.exercises.sumOf { log -> log.sets.size } }
+        ?.copy(finishedAt = now)
+    val history = json.getJSONArray("history").objects().map(::barbell) +
+        plyo?.getJSONArray("history")?.objects().orEmpty().map(::plyometric) + listOfNotNull(saved)
+    return AppState(
+        count = 2 + days.size,
+        next = Training.valueOf(json.getString("nextTraining")),
+        plans = defaults.plans + days.map { (day, plan) -> trainings.getValue(day) to plan },
+        settings = plyoSettings + settings,
+        active = active ?: activePlyo,
+        history = history.sortedBy { it.finishedAt },
+        // Files from before the timer and the plates don't have these.
+        restSeconds = json.optInt("restSeconds", defaults.restSeconds),
+        lightRestSeconds = plyo?.getInt("restSeconds") ?: defaults.lightRestSeconds,
+        restEndsAt = if (json.isNull("restEndsAt")) null else json.getLong("restEndsAt"),
+        barKg = json.optDouble("barKg", defaults.barKg),
+        plates = json.optJSONArray("plates")?.doubles()?.toSet() ?: defaults.plates,
     )
+}
 
-private fun decodeWorkout(json: JSONObject) = Workout(
-    training = Training.valueOf(json.getString("training")),
-    finishedAt = if (json.isNull("finishedAt")) null else json.getLong("finishedAt"),
-    exercises = json.getJSONArray("exercises").objects().map { log ->
-        val sets = log.getJSONArray("sets")
-        ExerciseLog(
-            exercise = Exercise.valueOf(log.getString("exercise")),
-            weightKg = log.getDouble("weightKg"),
-            reps = log.getInt("reps"),
-            sets = List(sets.length()) { SetResult.valueOf(sets.getString(it)) },
-        )
-    },
-)
+/** Only exercises with weight have one. */
+private fun JSONObject.weight(): Double? = if (isNull("weightKg")) null else getDouble("weightKg")
 
+private fun JSONArray.doubles(): List<Double> = List(length()) { getDouble(it) }
 private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
 private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }

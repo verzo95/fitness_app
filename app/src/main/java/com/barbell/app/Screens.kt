@@ -46,52 +46,81 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWorkout: () -> Unit,
-    onOpenPlyo: () -> Unit,
-    onOpenPlyoPlan: () -> Unit,
+    onChooseNext: (Training) -> Unit,
+    onOpenPlan: (Training) -> Unit,
 ) {
     val active = state.active
+    val next = state.nextTraining
     ScreenColumn(
         title = "Barbell",
         actions = listOf("History" to onOpenHistory, "Settings" to onOpenSettings),
     ) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    if (active != null) "In progress" else "Next",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    (active?.training ?: state.nextTraining).label,
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                if (active != null) {
-                    active.exercises.forEach { ExerciseLine(it.exercise, it.weightKg, it.sets.size, it.reps) }
-                } else {
-                    state.nextTraining.exercises.forEach {
-                        val s = state.settingsFor(it)
-                        ExerciseLine(it, s.weightKg, s.sets, s.reps)
+                when {
+                    active != null -> {
+                        HomeTitle("In progress", active.label)
+                        active.exercises.forEach { DoseLine(it.exercise, it.weightKg, it.sets.size, it.amount) }
+                        Button(onClick = onOpenWorkout, modifier = Modifier.fillMaxWidth()) {
+                            Text("Continue training")
+                        }
                     }
-                }
-                Button(onClick = onOpenWorkout, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (active != null) "Continue training" else "Start training")
+
+                    next != null -> {
+                        HomeTitle("Next", next.label)
+                        val choices = state.trainingsInUse.filter { state.planFor(it).isNotEmpty() }
+                        if (choices.size > 1) Chips(choices, next, label = { it.name }, onChoose = onChooseNext)
+                        TrainingTotal(state, next)
+                        state.planFor(next).forEach {
+                            val s = state.settingsFor(it)
+                            DoseLine(it, s.weightKg, s.sets, s.amount)
+                        }
+                        Button(onClick = onOpenWorkout, modifier = Modifier.fillMaxWidth()) {
+                            Text("Start training")
+                        }
+                        TextButton(onClick = { onOpenPlan(next) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Change exercises")
+                        }
+                    }
+
+                    else -> {
+                        Text("Make your trainings", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "Choose from ${Exercise.entries.size} exercises.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Button(onClick = { onOpenPlan(Training.A) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Choose exercises")
+                        }
+                    }
                 }
             }
         }
-        if (active == null && state.history.isEmpty()) {
+        if (active == null && next != null && state.history.isEmpty()) {
             Text(
-                "First time? Set your starting weights in Settings.",
+                "First time? Set your starting weights under Change exercises.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        PlyoHomeCard(state.plyo, onOpenWorkout = onOpenPlyo, onOpenPlan = onOpenPlyoPlan)
     }
 }
 
 @Composable
-fun ExerciseLine(exercise: Exercise, weightKg: Double, sets: Int, reps: Int) =
-    ExerciseLine(exercise.label, "$sets × $reps", "${formatWeight(weightKg)} kg")
+private fun HomeTitle(status: String, name: String) {
+    Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    Text(name, style = MaterialTheme.typography.headlineSmall)
+}
 
+/** One exercise with how much of it to do. */
+@Composable
+fun DoseLine(exercise: Exercise, weightKg: Double?, sets: Int, amount: Int) {
+    val dose = doseText(exercise, sets, amount)
+    if (weightKg == null) {
+        ExerciseLine(exercise.label, exercise.group.type.label, dose)
+    } else {
+        ExerciseLine(exercise.label, dose, "${formatWeight(weightKg)} kg")
+    }
+}
 @Composable
 fun ExerciseLine(name: String, detail: String, value: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -111,21 +140,21 @@ fun ExerciseLine(name: String, detail: String, value: String) {
 fun SettingsScreen(
     state: AppState,
     update: ((AppState) -> AppState) -> Unit,
+    onOpenPlan: (Training) -> Unit,
     onBack: () -> Unit,
 ) {
     ScreenColumn(title = "Settings", actions = listOf("Done" to onBack)) {
-        if (state.active != null) {
-            Text(
-                "You have a training in progress. Changes here apply from the next one.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Exercise.entries.forEach { exercise ->
-            ExerciseSettingsCard(exercise, state.settingsFor(exercise)) { value ->
-                update { it.withSettings(exercise, value) }
-            }
-        }
-        RestSettingsCard(state.restSeconds) { value -> update { it.copy(restSeconds = value) } }
+        TrainingSettingsCard(
+            state = state,
+            onCountChange = { value -> update { it.copy(count = value) } },
+            onOpenPlan = onOpenPlan,
+        )
+        RestSettingsCard(
+            restSeconds = state.restSeconds,
+            lightRestSeconds = state.lightRestSeconds,
+            onRestChange = { value -> update { it.copy(restSeconds = value) } },
+            onLightRestChange = { value -> update { it.copy(lightRestSeconds = value) } },
+        )
         PlateSettingsCard(
             barKg = state.barKg,
             plates = state.plates,
@@ -136,42 +165,43 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ExerciseSettingsCard(
-    exercise: Exercise,
-    settings: ExerciseSettings,
-    onChange: (ExerciseSettings) -> Unit,
-) {
-    val name = exercise.label
+private fun TrainingSettingsCard(state: AppState, onCountChange: (Int) -> Unit, onOpenPlan: (Training) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, style = MaterialTheme.typography.titleLarge)
-            WeightField("Weight, including the bar", settings.weightKg) {
-                onChange(settings.copy(weightKg = it))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stepper("Sets", "$name sets", settings.sets, SETS_RANGE) { onChange(settings.copy(sets = it)) }
-                Stepper("Reps", "$name reps", settings.reps, REPS_RANGE) { onChange(settings.copy(reps = it)) }
+            Text("Trainings", style = MaterialTheme.typography.titleLarge)
+            Stepper("Number of trainings", "number of trainings", state.count, COUNT_RANGE, onChange = onCountChange)
+            Detail("They take turns. If you lower the number, the last ones keep their exercises.")
+            state.trainingsInUse.forEach { training ->
+                val size = state.planFor(training).size
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(training.label, style = MaterialTheme.typography.bodyLarge)
+                        Detail(if (size == 1) "1 exercise" else "$size exercises")
+                    }
+                    TextButton(
+                        onClick = { onOpenPlan(training) },
+                        modifier = Modifier.semantics { contentDescription = "Change ${training.label}" },
+                    ) { Text("Change") }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RestSettingsCard(restSeconds: Int, onChange: (Int) -> Unit) {
+private fun RestSettingsCard(
+    restSeconds: Int,
+    lightRestSeconds: Int,
+    onRestChange: (Int) -> Unit,
+    onLightRestChange: (Int) -> Unit,
+) {
     val notifications = LocalContext.current.getSystemService(NotificationManager::class.java)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Rest timer", style = MaterialTheme.typography.titleLarge)
-            Stepper(
-                label = "Rest after each set",
-                name = "rest time",
-                value = restSeconds,
-                range = REST_SECONDS_RANGE,
-                step = REST_STEP_SECONDS,
-                display = ::restText,
-                onChange = onChange,
-            )
-            if (restSeconds > 0 && !notifications.areNotificationsEnabled()) {
+            RestStepper("Rest after a set with weights", "rest time with weights", restSeconds, onRestChange)
+            RestStepper("Rest after other sets", "other rest time", lightRestSeconds, onLightRestChange)
+            if (restSeconds + lightRestSeconds > 0 && !notifications.areNotificationsEnabled()) {
                 Text(
                     "To get an alert when your rest is over, allow notifications for Barbell in " +
                         "your phone's settings.",
@@ -182,6 +212,16 @@ private fun RestSettingsCard(restSeconds: Int, onChange: (Int) -> Unit) {
     }
 }
 
+@Composable
+private fun RestStepper(label: String, name: String, seconds: Int, onChange: (Int) -> Unit) = Stepper(
+    label = label,
+    name = name,
+    value = seconds,
+    range = REST_SECONDS_RANGE,
+    step = REST_STEP_SECONDS,
+    display = ::restText,
+    onChange = onChange,
+)
 fun restText(seconds: Int): String = if (seconds == 0) "Off" else formatDuration(seconds)
 
 @Composable
@@ -211,7 +251,7 @@ private fun PlateSettingsCard(
 }
 
 @Composable
-private fun WeightField(label: String, weightKg: Double, onChange: (Double) -> Unit) {
+fun WeightField(label: String, weightKg: Double, onChange: (Double) -> Unit) {
     // Holds what is typed, which may not be a valid weight yet. Only valid weights are saved.
     var text by rememberSaveable { mutableStateOf(formatWeight(weightKg)) }
     val invalid = parseWeight(text) == null
@@ -280,27 +320,31 @@ fun WorkoutScreen(
     onBack: () -> Unit,
 ) {
     ScreenColumn(
-        title = workout.training.label,
+        title = workout.label,
         actions = listOf("Home" to onBack),
         bottomBar = { state.restEndsAt?.let { RestBar(it, onDismiss = onStopRest) } },
     ) {
         Text(
-            "Tap a set once if you did all reps, twice if you didn't.",
+            "Tap a set once if you did all of it, twice if you didn't.",
             style = MaterialTheme.typography.bodyMedium,
         )
         workout.exercises.forEach { log ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExerciseLine(log.exercise, log.weightKg, log.sets.size, log.reps)
-                    Text(
-                        plateText(log.weightKg, state.barKg, state.plates),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    DoseLine(log.exercise, log.weightKg, log.sets.size, log.amount)
+                    if (log.weightKg != null) {
+                        Text(
+                            plateText(log.weightKg, state.barKg, state.plates),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    ExerciseFigure(log.exercise, autoplay = true)
+                    Instructions(log.exercise)
                     SetButtons(log.exercise.label, log.sets) { onTapSet(log.exercise, it) }
                 }
             }
         }
-        FinishButtons(workout.training.label, workout.pendingSets, onFinish, onDiscard)
+        FinishButtons(workout.label, workout.pendingSets, onFinish, onDiscard)
     }
 }
 

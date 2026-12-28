@@ -1,4 +1,4 @@
-# What the plyo figures were checked against
+# What the figures were checked against
 
 Checked on 28 December 2026. Every figure was compared by eye, moment by moment (see `figures.html`),
 with what the page says about that exercise. The pages are written descriptions: no figure was measured
@@ -7,6 +7,60 @@ from a video. Where a page says nothing about, for example, the arms, the figure
 - **Exact**: the page describes this exercise.
 - **Near**: the page describes a close variant, or says little. The last column says what is not covered.
 
+The plyo pages were read one by one. For strength, body weight and core, most checks used what a web search
+quoted or summarised from the page, not the whole page. That is a lighter check.
+
+## Strength
+
+| Exercise | Match | Source | What it confirms |
+|---|---|---|---|
+| Squat | Exact | [StrongLifts](https://www.stronglifts.com/squat), [Breaking Muscle](https://breakingmuscle.com/fitness/a-primer-on-front-and-back-squats-crossed-arm-clean-grip-low-bar-and-high-bar) | Bar high on the back, down until the thighs are about level. Some sources go a little deeper. |
+| Front squat | Exact | [Human Kinetics](https://us.humankinetics.com/blogs/excerpt/learn-this-foundational-exercise-front-squat) | Bar on the front of the shoulders, elbows high, upright. |
+| Deadlift | Near | [StrongLifts](https://stronglifts.com/deadlift/) | Bar over the middle of the foot, straight arms and back. The hips should start clearly above the knees; the figure's are only just above, because its arms are short. |
+| Romanian deadlift | Exact | [NASM](https://blog.nasm.org/romanian-deadlift-basics), [NSCA](https://dxpprod.nsca.com/education/articles/kinetic-select/romanian-deadlift-rdl/) | Starts standing, hips back, knees slightly bent, bar to just below the knees. |
+| Hip thrust | Exact | [PureGym](https://www.puregym.com/exercises/glutes/hip-thrusts/barbell-hip-thrust/), [BarBend](https://barbend.com/hip-thrust/) | Shoulder blades on the bench, shins upright at the top, body in a line. |
+| Barbell lunge | Exact | [MasterClass](https://www.masterclass.com/articles/barbell-lunge-exercise-guide), [Physitrack](https://us.physitrack.com/home-exercise-video/forward-lunge-with-barbell) | Bar on the upper back, step forward until the front thigh is level, upright. |
+| Bench press | Exact | [StrongLifts](https://stronglifts.com/stronglifts-5x5/workout-program/) | Bar to the chest, hips on the bench. |
+| Incline bench press | Exact | [BarBend](https://barbend.com/incline-barbell-bench-press-guide/) | Bench at 30 to 45°, feet flat. |
+| Close-grip bench press | Exact | [NASM](https://www.nasm.org/resource-center/exercise-library/close-grip-bench-press) | Elbows close, bar lower on the chest. The hand width can't be seen from the side. |
+| Row | Exact | [Onnit](https://onnit.com/academy/bent-over-row), [UNMC](https://www.unmc.edu/cfhl/_documents/barbell_row_transcript.txt) | Bent forward with a steady back, bar to the belly. |
+| Shoulder press | Exact | [StrongLifts](https://stronglifts.com/overhead-press/) | From the front of the shoulders straight up, head slightly back, arms locked over the feet. |
+| Push press | Exact | [JMU](https://educ.jmu.edu/~strength/CSCCA/CSCCa_ex_tech_Push_Press.htm) | Short dip, drive up with the legs, then press. |
+| Power clean | Near | [Wellesley](https://wellesley.prestosports.com/information/strength/video/olympic_clean/index) | Catch on the shoulders with high elbows. The start has the same limit as the deadlift. |
+
+## Body weight
+
+| Exercise | Match | Source | What it confirms |
+|---|---|---|---|
+| Inverted rows | Exact | [MasterClass](https://www.masterclass.com/articles/inverted-row-guide) | Straight body, elbows down and back. |
+| Band-assisted pull-ups | Exact | [NASM](https://www.nasm.org/resource-center/exercise-library/band-assisted-pull-up), [ACE](https://www.acefitness.org/resources/pros/expert-articles/5565/4-moves-to-help-you-master-the-pull-up/) | A pull-up with a band as help. |
+| Slow lowering pull-ups | Exact | [ACE](https://www.acefitness.org/resources/pros/expert-articles/5565/4-moves-to-help-you-master-the-pull-up/) | Start at the top, lower slowly. |
+| Chin-ups | Exact | [Healthline](https://www.healthline.com/health/fitness/pull-up-vs-chin-up) | From straight arms until the chin is above the bar. The figure can't show which way the palms face; the text does. |
+| Pull-ups | Exact | [Healthline](https://www.healthline.com/health/fitness/pull-up-vs-chin-up) | The same, with palms facing away. |
+| Incline push-ups | Exact | [University of Calgary](https://live-ucalgary.ucalgary.ca/shred-injuries/all-sports/ringette/scap-push-ups) | Chest to the edge of the bench. |
+| Push-ups | Exact | [Cleveland Clinic](https://health.clevelandclinic.org/how-to-do-a-push-up), [NASM](https://www.nasm.org/resource-center/exercise-library/push-up) | One line from head to heels, chest almost to the floor. |
+| Pike push-ups | Exact | [NASM](https://www.nasm.org/resource-center/exercise-library/pike-push-up), [Hinge Health](https://www.hingehealth.com/gb/en/resources/articles/pike-push-up/) | Hips high, legs almost straight, head towards the floor. |
+| Dips | Exact | [StrongLifts](https://stronglifts.com/dips/) | Slightly forward, down until the upper arms are about level. |
+| Body weight squats | Exact | [Gymshark](https://www.gymshark.com/blog/article/how-to-squat) | Thighs about level, heels down. Nothing found about the arms. |
+| Reverse lunges | Exact | [Hinge Health](https://www.hingehealth.com/gb/en/resources/articles/reverse-lunges/) | Step back, both knees about 90°, back knee just off the floor, upright. |
+| Step-ups | Exact | [Human Kinetics](https://us.humankinetics.com/blogs/excerpt/step-up) | Whole foot on the box, stand tall, step down with control. |
+| Wall sit | Exact | [Cleveland Clinic](https://health.clevelandclinic.org/wall-sits) | Back flat on the wall, thighs level, knees above the ankles. |
+| Single-leg calf raises | Exact | [Fitwill](https://fitwill.app/exercise/10826/single-leg-calf-raise-off-step/) | Heel below the step, then up high. |
+| Bulgarian split squats | Exact | [NASM](https://www.nasm.org/resource-center/exercise-library/bulgarian-split-squat) | Front knee about 90°, back knee just off the floor. |
+| Pistol squats | Exact | [Experience Life](https://experiencelife.lifetime.life/article/break-it-down-the-single-leg-pistol-squat/) | All the way down, other leg straight in front. |
+
+## Core
+
+| Exercise | Match | Source | What it confirms |
+|---|---|---|---|
+| Plank | Exact | [Nike](https://www.nike.com/a/plank-variations) | Elbows under the shoulders, straight line. |
+| Dead bug | Exact | [NASM](https://www.nasm.org/resource-center/exercise-library/dead-bug) | Opposite arm and leg go down, back on the floor. |
+| Bird dog | Exact | [ACE](https://www.acefitness.org/education-and-resources/lifestyle/exercise-library/14/bird-dog) | Opposite arm and leg reach out level. |
+| Glute bridge | Exact | [NASM](https://blog.nasm.org/how-to-do-a-glute-bridge) | Hips up until shoulders, hips and knees are in line. |
+| Side plank | Exact | [NASM](https://nasm.org/exercise-library/side-plank) | Elbow under the shoulder, straight line. |
+| Hollow hold | Exact | [Hinge Health](https://www.hingehealth.com/gb/en/resources/articles/hollow-body-hold/) | Lower back on the floor, shoulders and legs just off it. |
+| Lying leg raises | Exact | [StrengthLog](https://www.strengthlog.com/lying-leg-raise/) | Straight legs up to 90° and down again. |
+| Hanging knee raises | Exact | [PureGym](https://puregym.com/exercises/abs/hanging-knee-raises) | Knees up to hip height, without swinging. |
 ## Ankles
 
 | Exercise | Match | Source | What it confirms |
@@ -98,3 +152,4 @@ from a video. Where a page says nothing about, for example, the arms, the figure
 - Straight-leg bounds: the knees were bent.
 - B-skips: the leg was hardly stretched out in front.
 - Alternating lunge jumps, one of the first six: the body leaned forward, and should be upright.
+- Pike push-ups: the knees were clearly bent, and should be almost straight.

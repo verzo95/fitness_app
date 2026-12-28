@@ -12,8 +12,8 @@
      Add ?only=BOX_JUMP,DEPTH_JUMP to see only those, and &count=16 for more moments. -->
 <div id="out"></div>
 <script type="module">
-  import { createFigure, roundTime } from '../site/plyo-figure.js';
-  const moves = await (await fetch('../site/moves/plyo-moves.json')).json();
+  import { createFigure, roundTime } from '../site/figure.js';
+  const moves = await (await fetch('../site/moves/moves.json')).json();
   const query = new URLSearchParams(location.search);
   const only = query.get('only')?.split(',');
   const count = Number(query.get('count') ?? 8);

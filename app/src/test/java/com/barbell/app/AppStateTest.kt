@@ -13,11 +13,91 @@ class AppStateTest {
             .startWorkout()
 
         val workout = state.active!!
-        assertEquals(Training.A.exercises, workout.exercises.map { it.exercise })
+        assertEquals(defaultPlans()[Training.A], workout.exercises.map { it.exercise })
         assertEquals(
             ExerciseLog(Exercise.BENCH_PRESS, 62.5, 8, List(3) { SetResult.PENDING }),
             workout.exercises[1],
         )
+    }
+
+    private val mixed = AppState(count = 3, next = Training.C)
+        .toggle(Training.C, Exercise.POGO_JUMPS)
+        .toggle(Training.C, Exercise.PLANK)
+        .toggle(Training.C, Exercise.SQUAT)
+
+    @Test
+    fun aTrainingCanHoldAnyMixInTheChosenOrder() {
+        assertEquals(listOf(Exercise.POGO_JUMPS, Exercise.PLANK, Exercise.SQUAT), mixed.planFor(Training.C))
+        assertEquals(
+            listOf(Exercise.POGO_JUMPS, Exercise.SQUAT, Exercise.PLANK),
+            mixed.moveUp(Training.C, Exercise.SQUAT).planFor(Training.C),
+        )
+        assertEquals(mixed, mixed.moveUp(Training.C, Exercise.POGO_JUMPS))
+        assertEquals(
+            ExerciseLog(Exercise.PLANK, null, 30, List(3) { SetResult.PENDING }),
+            mixed.startWorkout().active!!.exercises[1],
+        )
+    }
+
+    @Test
+    fun onlyExercisesWithWeightChangeAfterATraining() {
+        var state = mixed.withSettings(Exercise.PLANK, ExerciseSettings(null, 1, 45)).startWorkout()
+        state.active!!.exercises.forEach { log ->
+            log.sets.indices.forEach { state = state.tapSet(log.exercise, it, now = 0) }
+        }
+        state = state.finishWorkout(now = 1)
+        assertEquals(ExerciseSettings(22.5, 5, 5), state.settingsFor(Exercise.SQUAT))
+        assertEquals(setOf(Exercise.PLANK, Exercise.SQUAT), state.settings.keys)
+        assertEquals(ExerciseSettings(null, 1, 45), state.settingsFor(Exercise.PLANK))
+    }
+
+    @Test
+    fun oneToFourTrainingsTakeTurnsAndEmptyOnesAreSkipped() {
+        fun turns(start: AppState, times: Int): String {
+            var state = start
+            repeat(times) { state = state.startWorkout().finishWorkout(now = it.toLong()) }
+            return state.history.joinToString("") { it.training.name }
+        }
+        assertEquals("AAA", turns(AppState(count = 1), 3))
+        assertEquals("CABC", turns(mixed, 4))
+        assertEquals("CABCA", turns(mixed.copy(count = 4), 5))
+        assertEquals("CDABC", turns(mixed.copy(count = 4).toggle(Training.D, Exercise.PLANK), 5))
+        // Fewer trainings hides the last ones, but keeps what is in them.
+        assertEquals(Training.A, mixed.copy(count = 2).nextTraining)
+        assertEquals(3, mixed.copy(count = 2).planFor(Training.C).size)
+        assertEquals(Training.A, mixed.startWorkout().copy(count = 2).finishWorkout(now = 1).next)
+        val empty = AppState(plans = Training.entries.associateWith { emptyList() })
+        assertNull(empty.nextTraining)
+        assertEquals(empty, empty.startWorkout())
+    }
+
+    @Test
+    fun setsWithoutWeightHaveTheirOwnRest() {
+        assertEquals(90_000L, mixed.startWorkout().tapSet(Exercise.PLANK, 0, now = 0).restEndsAt)
+        assertEquals(180_000L, mixed.startWorkout().tapSet(Exercise.SQUAT, 0, now = 0).restEndsAt)
+    }
+
+    @Test
+    fun timeIsEstimatedFromSetsRepsAndRest() {
+        assertEquals(10, setSeconds(Exercise.POGO_JUMPS, 20))
+        assertEquals(24, setSeconds(Exercise.SKATER_JUMPS, 8)) // Per leg, so 16 jumps.
+        assertEquals(40, setSeconds(Exercise.SIDE_PLANK, 20))
+        // Pogo jumps 3 × (10 + 10 + 90), plank 3 × (30 + 10 + 90) and squat 5 × (20 + 10 + 180), without the last rest.
+        assertEquals(330, mixed.secondsFor(Exercise.POGO_JUMPS))
+        assertEquals(330 + 390 + 1050 - 180, mixed.secondsFor(Training.C))
+        assertEquals(0, mixed.secondsFor(Training.D))
+        assertEquals(
+            listOf("0.5", "5.5", "9.5", "9.5", "10", "22").map { "about $it min" },
+            listOf(5, 330, 576, 584, 585, 1290).map(::aboutText),
+        )
+    }
+
+    @Test
+    fun mixedTrainingsSurviveSavingAndLoading() {
+        val state = mixed.withSettings(Exercise.PLANK, ExerciseSettings(null, 4, 60))
+            .startWorkout().tapSet(Exercise.PLANK, 3, now = 0).finishWorkout(now = 1_800_000_000_000)
+            .copy(next = Training.C).startWorkout()
+        assertEquals(state, decodeState(encodeState(state)))
     }
 
     @Test
@@ -44,11 +124,11 @@ class AppStateTest {
     fun finishingSavesTheTrainingAndAlternates() {
         val first = AppState().startWorkout().finishWorkout(now = 1000)
         assertNull(first.active)
-        assertEquals(Training.B, first.nextTraining)
+        assertEquals(Training.B, first.next)
         assertEquals(1000L, first.history.single().finishedAt)
 
         val second = first.startWorkout().finishWorkout(now = 2000)
-        assertEquals(Training.A, second.nextTraining)
+        assertEquals(Training.A, second.next)
         assertEquals(listOf(Training.A, Training.B), second.history.map { it.training })
     }
 
@@ -82,15 +162,75 @@ class AppStateTest {
         assertEquals(emptySet<Double>(), decodeState(encodeState(AppState(plates = emptySet()))).plates)
     }
 
+    /** What the app saved before trainings could hold any exercise. */
+    private fun version1(): JSONObject = JSONObject(
+        """
+        {"version": 1, "nextTraining": "B",
+         "settings": {
+           "SQUAT": {"weightKg": 72.5, "sets": 5, "reps": 5}, "BENCH_PRESS": {"weightKg": 50, "sets": 5, "reps": 5},
+           "ROW": {"weightKg": 40, "sets": 5, "reps": 5}, "DEADLIFT": {"weightKg": 90, "sets": 1, "reps": 5},
+           "SHOULDER_PRESS": {"weightKg": 30, "sets": 5, "reps": 5}},
+         "active": null,
+         "history": [
+           {"training": "A", "finishedAt": 1000, "exercises": [{"exercise": "SQUAT", "weightKg": 70, "reps": 5, "sets": ["DONE", "DONE"]}]},
+           {"training": "A", "finishedAt": 3000, "exercises": [{"exercise": "SQUAT", "weightKg": 72.5, "reps": 5, "sets": ["DONE", "FAILED"]}]}],
+         "restSeconds": 150, "restEndsAt": null, "barKg": 15, "plates": [20, 10],
+         "plyo": {
+           "plans": {"A": ["POGO_JUMPS", "A_SKIP"], "B": ["BOX_JUMP"]},
+           "doses": {"A_SKIP": {"sets": 4, "amount": 25}}, "next": "B", "active": null,
+           "history": [{"day": "A", "finishedAt": 2000, "exercises": [{"exercise": "A_SKIP", "amount": 25, "sets": ["DONE", "PENDING"]}]}],
+           "restSeconds": 60}}
+        """,
+    )
+
     @Test
-    fun filesFromBeforeTheTimerAndPlatesStillLoad() {
-        val state = AppState()
-            .withSettings(Exercise.SQUAT, ExerciseSettings(72.5, 5, 5))
-            .startWorkout().finishWorkout(now = 1000)
-        val old = JSONObject(encodeState(state)).apply {
-            listOf("restSeconds", "restEndsAt", "barKg", "plates").forEach { remove(it) }
+    fun olderFilesKeepEverythingWithPlyoAsTrainingCAndD() {
+        val state = decodeState(version1().toString())
+        assertEquals(4, state.count)
+        assertEquals(Training.B, state.next)
+        assertEquals(defaultPlans()[Training.A], state.planFor(Training.A))
+        assertEquals(listOf(Exercise.POGO_JUMPS, Exercise.A_SKIP), state.planFor(Training.C))
+        assertEquals(listOf(Exercise.BOX_JUMP), state.planFor(Training.D))
+        assertEquals(ExerciseSettings(72.5, 5, 5), state.settingsFor(Exercise.SQUAT))
+        assertEquals(ExerciseSettings(null, 4, 25), state.settingsFor(Exercise.A_SKIP))
+        assertEquals(listOf(150, 60), listOf(state.restSeconds, state.lightRestSeconds))
+        assertEquals(15.0, state.barKg, 0.0)
+        assertEquals(setOf(20.0, 10.0), state.plates)
+        assertEquals(listOf("Training A", "Plyo A", "Training A"), state.history.map { it.label })
+        assertEquals(
+            ExerciseLog(Exercise.A_SKIP, null, 25, listOf(SetResult.DONE, SetResult.PENDING)),
+            state.history[1].exercises.single(),
+        )
+        assertEquals(state, decodeState(encodeState(state)))
+    }
+
+    @Test
+    fun theOldestFilesStillLoad() {
+        val oldest = version1().apply {
+            listOf("restSeconds", "restEndsAt", "barKg", "plates", "plyo").forEach { remove(it) }
         }
-        assertEquals(state, decodeState(old.toString()))
+        val state = decodeState(oldest.toString())
+        assertEquals(listOf(2, 180, 90), listOf(state.count, state.restSeconds, state.lightRestSeconds))
+        assertEquals(PLATE_SIZES_KG.toSet(), state.plates)
+        assertEquals(2, state.history.size)
+    }
+
+    @Test
+    fun olderTrainingsInProgressAreKept() {
+        val lifting = JSONObject(
+            """{"training": "B", "finishedAt": null, "exercises": [{"exercise": "DEADLIFT", "weightKg": 90, "reps": 5, "sets": ["PENDING"]}]}""",
+        )
+        val jumping = JSONObject(
+            """{"day": "B", "finishedAt": null, "exercises": [{"exercise": "BOX_JUMP", "amount": 5, "sets": ["DONE", "PENDING"]}]}""",
+        )
+        val plyoOnly = version1().apply { getJSONObject("plyo").put("active", jumping) }
+        val active = decodeState(plyoOnly.toString()).active!!
+        assertEquals("Plyo B" to Training.D, active.label to active.training)
+
+        // Only one can be in progress now, so the plyo one is saved with the sets that were done.
+        val both = decodeState(plyoOnly.put("active", lifting).toString(), now = 5000)
+        assertEquals("Training B", both.active!!.label)
+        assertEquals("Plyo B" to 5000L, both.history.last().label to both.history.last().finishedAt)
     }
 
     @Test
@@ -117,7 +257,7 @@ class AppStateTest {
     @Test
     fun noRestAfterTheLastSet() {
         var state = AppState()
-        Exercise.entries.forEach { state = state.withSettings(it, ExerciseSettings(60.0, 1, 5)) }
+        Exercise.entries.filter { it.weighted }.forEach { state = state.withSettings(it, ExerciseSettings(60.0, 1, 5)) }
         state = state.startWorkout()
             .tapSet(Exercise.SQUAT, 0, now = 0)
             .tapSet(Exercise.BENCH_PRESS, 0, now = 0)

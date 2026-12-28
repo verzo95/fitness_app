@@ -4,11 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ProgressionTest {
-    private val start = Exercise.entries.fold(AppState()) { state, exercise ->
+    private val start = Exercise.entries.filter { it.weighted }.fold(AppState()) { state, exercise ->
         state.withSettings(exercise, ExerciseSettings(60.0, 3, 5))
     }
 
-    private fun AppState.weight(exercise: Exercise) = settingsFor(exercise).weightKg
+    private fun AppState.weight(exercise: Exercise) = settingsFor(exercise).weightKg!!
 
     /** Does the next training. Exercises in [failed] miss their last set, all others succeed. */
     private fun AppState.train(vararg failed: Exercise): AppState {

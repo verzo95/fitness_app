@@ -9,7 +9,7 @@ const val FAILURES_BEFORE_DECREASE = 3
 val ExerciseLog.succeeded: Boolean get() = sets.all { it == SetResult.DONE }
 
 /**
- * The weight for the next time, given [log] of the training just finished and the trainings before it.
+ * The weight for the next time of an exercise with weight, given [log] of the training just finished and the trainings before it.
  *
  * Success adds 2.5 kg. Otherwise the weight stays, until every third failure in a row at the same
  * weight, which takes 2.5 kg off.
@@ -21,7 +21,7 @@ fun nextWeight(log: ExerciseLog, earlier: List<Workout>): Double {
         else -> 0.0
     }
     // Rounded to two decimals, so adding steps to a weight like 60.1 stays exact.
-    val next = ((log.weightKg + change) * 100).roundToLong() / 100.0
+    val next = ((log.weightKg!! + change) * 100).roundToLong() / 100.0
     return next.coerceIn(0.0, MAX_WEIGHT_KG)
 }
 

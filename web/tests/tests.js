@@ -1,6 +1,6 @@
 import * as L from '../site/logic.js';
-import { PLYO_EXERCISES, PLYO_GROUPS, PLYO_LEVELS, PLYO_UNITS } from '../site/plyo-exercises.js';
-import { figureAt, HEAD_RADIUS, MARK_SPACING, roundTime, SOLE } from '../site/plyo-figure.js';
+import { EXERCISES, GROUPS, LEVELS, TYPES, UNITS } from '../site/exercises.js';
+import { figureAt, HEAD_RADIUS, MARK_SPACING, roundTime, SOLE } from '../site/figure.js';
 
 const tests = {};
 const same = (actual, expected) => {
@@ -16,11 +16,13 @@ const throws = (fn) => {
   throw new Error('expected an error');
 };
 
-const start = Object.keys(L.EXERCISES).reduce(
+/** The barbell exercises that are in the trainings at first. */
+const LIFTS = ['SQUAT', 'BENCH_PRESS', 'ROW', 'DEADLIFT', 'SHOULDER_PRESS'];
+const start = LIFTS.reduce(
   (state, exercise) => L.withSettings(state, exercise, { weightKg: 60, sets: 3 }),
   L.defaultState(),
 );
-const weight = (state, exercise) => state.settings[exercise].weightKg;
+const weight = (state, exercise) => L.settingsFor(state, exercise).weightKg;
 
 /** Does the next training. Exercises in `failed` miss their last set, all others succeed. */
 function train(state, ...failed) {
@@ -48,12 +50,12 @@ const N = false;
 
 tests['only successful exercises in the training go up'] = () => {
   const state = train(start, 'BENCH_PRESS');
-  same(Object.keys(L.EXERCISES).map((e) => weight(state, e)), [62.5, 60, 62.5, 60, 60]);
+  same(LIFTS.map((e) => weight(state, e)), [62.5, 60, 62.5, 60, 60]);
 };
 tests['trainings alternate and are saved'] = () => {
   const state = train(train(start));
   same(state.history.map((w) => w.training), ['A', 'B']);
-  same([state.nextTraining, state.active], ['A', null]);
+  same([state.next, state.active], ['A', null]);
 };
 tests['third failure goes down and the count restarts'] = () =>
   same(squats(start, N, N, N, N, N, N), [60, 60, 57.5, 57.5, 57.5, 55]);
@@ -118,7 +120,7 @@ tests['rest stops with the training, when skipped or when off'] = () => {
 };
 tests['no rest after the last set'] = () => {
   let state = start;
-  for (const e of Object.keys(L.EXERCISES)) state = L.withSettings(state, e, { sets: 1 });
+  for (const e of LIFTS) state = L.withSettings(state, e, { sets: 1 });
   state = L.tapSet(L.tapSet(L.startWorkout(state), 'SQUAT', 0, 0), 'ROW', 0, 0);
   same(state.restEndsAt, 180000);
   same(L.tapSet(state, 'BENCH_PRESS', 0, 0).restEndsAt, null);
@@ -143,59 +145,125 @@ tests['typed weights'] = () => {
   same([L.formatDuration(150), L.formatDuration(9)], ['2:30', '0:09']);
 };
 
-const plyo = ['POGO_JUMPS', 'A_SKIP'].reduce((s, e) => L.togglePlyo(s, 'A', e), start);
+const mixed = ['POGO_JUMPS', 'PLANK', 'SQUAT'].reduce((s, e) => L.toggleExercise(s, 'C', e), { ...start, count: 3, next: 'C' });
 
-tests['plyometric exercises are complete'] = () => {
-  for (const e of Object.values(PLYO_EXERCISES)) {
-    const { range, step } = PLYO_UNITS[e.unit];
-    same([e.group in PLYO_GROUPS, e.level in PLYO_LEVELS, e.how.length > 0], [true, true, true]);
+tests['exercises are complete'] = () => {
+  for (const [name, e] of Object.entries(EXERCISES)) {
+    const { range, step } = UNITS[e.unit];
+    same([name, GROUPS[e.group].type in TYPES, e.level in LEVELS, e.how.length > 0], [name, true, true, true]);
     same(e.seconds > 0, true);
     same([e.amount >= range[0], e.amount <= range[1], (e.amount - range[0]) % step], [true, true, 0]);
   }
+  // Every type and group has something in it.
+  same(new Set(Object.values(EXERCISES).map((e) => e.group)).size, Object.keys(GROUPS).length);
+  same(new Set(Object.values(GROUPS).map((g) => g.type)).size, Object.keys(TYPES).length);
 };
-tests['plyo plans keep the chosen order'] = () => {
-  same(plyo.plyo.plans, { A: ['POGO_JUMPS', 'A_SKIP'], B: [] });
-  same(L.togglePlyo(plyo, 'A', 'POGO_JUMPS').plyo.plans.A, ['A_SKIP']);
-  same(L.startPlyo(start), start);
+tests['a training can hold any mix, in the chosen order'] = () => {
+  same(mixed.plans.C, ['POGO_JUMPS', 'PLANK', 'SQUAT']);
+  same(L.moveUp(mixed, 'C', 'SQUAT').plans.C, ['POGO_JUMPS', 'SQUAT', 'PLANK']);
+  same(L.moveUp(mixed, 'C', 'POGO_JUMPS'), mixed);
+  same(L.toggleExercise(mixed, 'C', 'PLANK').plans.C, ['POGO_JUMPS', 'SQUAT']);
+  const [pogo, plank, squat] = L.startWorkout(mixed).active.exercises;
+  same(pogo, { exercise: 'POGO_JUMPS', weightKg: null, amount: 20, sets: Array(3).fill('PENDING') });
+  same([plank.weightKg, plank.amount, squat.weightKg], [null, 30, 60]);
 };
-tests['plyo trainings alternate and skip an empty one'] = () => {
-  const done = L.finishPlyo(L.startPlyo(plyo), 1);
-  same([done.plyo.next, L.nextPlyoDay(done), L.nextPlyoDay(start)], ['B', 'A', null]);
-  same(L.nextPlyoDay(L.togglePlyo(done, 'B', 'BOX_JUMP')), 'B');
+tests['only exercises with weight change after a training'] = () => {
+  const done = train(L.withSettings(mixed, 'PLANK', { amount: 45 }));
+  same([weight(done, 'SQUAT'), weight(done, 'POGO_JUMPS')], [62.5, null]);
+  same(L.settingsFor(done, 'PLANK'), { weightKg: null, sets: 3, amount: 45 });
+  same('POGO_JUMPS' in done.settings, false);
 };
-tests['plyo leaves the barbell trainings alone'] = () => {
-  const done = L.finishPlyo(L.startPlyo(plyo), 1);
-  same({ ...done, plyo: null }, { ...start, plyo: null });
+tests['one to four trainings take turns and empty ones are skipped'] = () => {
+  const turns = (state, n) =>
+    Array.from({ length: n }, () => {
+      state = train(state);
+      return state.history.at(-1).training;
+    }).join('');
+  same(turns({ ...start, count: 1 }, 3), 'AAA');
+  same(turns(mixed, 4), 'CABC');
+  same(turns({ ...mixed, count: 4 }, 5), 'CABCA');
+  same(turns(L.toggleExercise({ ...mixed, count: 4 }, 'D', 'PLANK'), 5), 'CDABC');
+  // Fewer trainings hides the last ones, but keeps what is in them.
+  same([L.nextTraining({ ...mixed, count: 2 }), { ...mixed, count: 2 }.plans.C.length], ['A', 3]);
+  same(L.finishWorkout({ ...L.startWorkout(mixed), count: 2 }, 1).next, 'A');
+  const empty = { ...start, plans: { A: [], B: [], C: [], D: [] } };
+  same([L.nextTraining(empty), L.startWorkout(empty)], [null, empty]);
 };
-tests['plyo uses changed doses and its own rest'] = () => {
-  const state = L.startPlyo(L.withPlyoDose(plyo, 'A_SKIP', { amount: 30 }));
-  same(state.plyo.active.exercises[1], { exercise: 'A_SKIP', amount: 30, sets: Array(3).fill('PENDING') });
-  same(L.tapPlyoSet(state, 'A_SKIP', 0, 0).restEndsAt, 90000);
-  same(L.discardPlyo(L.tapPlyoSet(state, 'A_SKIP', 0, 0)).plyo.active, null);
+tests['sets without weight have their own rest'] = () => {
+  const state = L.startWorkout(mixed);
+  same([L.tapSet(state, 'PLANK', 0, 0).restEndsAt, L.tapSet(state, 'SQUAT', 0, 0).restEndsAt], [90000, 180000]);
 };
-tests['plyo time is estimated from sets, reps and rest'] = () => {
-  same([L.plyoSetSeconds('POGO_JUMPS', 20), L.plyoSetSeconds('SKATER_JUMPS', 8)], [10, 24]);
-  // Pogo jumps 3 × (10 + 10 + 90) and A-skip 3 × (12 + 10 + 90), without the last rest.
-  same([L.plyoExerciseSeconds(plyo, 'POGO_JUMPS'), L.plyoDaySeconds(plyo, 'A'), L.plyoDaySeconds(plyo, 'B')], [330, 576, 0]);
-  same(L.plyoDaySeconds(L.withPlyo(plyo, { restSeconds: 0 }), 'A'), 126);
+tests['time is estimated from sets, reps and rest'] = () => {
+  same([L.setSeconds('POGO_JUMPS', 20), L.setSeconds('SKATER_JUMPS', 8), L.setSeconds('SIDE_PLANK', 20)], [10, 24, 40]);
+  // Pogo jumps 3 × (10 + 10 + 90), plank 3 × (30 + 10 + 90) and squat 3 × (20 + 10 + 180), without the last rest.
+  same([L.exerciseSeconds(mixed, 'POGO_JUMPS'), L.trainingSeconds(mixed, 'C'), L.trainingSeconds(mixed, 'D')], [330, 1170, 0]);
   same([5, 330, 576, 584, 585, 1290].map(L.aboutText), [0.5, 5.5, 9.5, 9.5, 10, 22].map((m) => `about ${m} min`));
 };
-tests['plyo survives saving and loading'] = () => {
-  const done = L.finishPlyo(L.startPlyo(L.withPlyoDose(plyo, 'A_SKIP', { amount: 30 })), 1);
-  const state = L.tapPlyoSet(L.startPlyo(done), 'A_SKIP', 0, 5);
-  same(L.decodeState(L.encodeState(state)), state);
-};
-tests['files from before plyometrics load and wrong ones are refused'] = () => {
-  const { plyo: _, ...old } = start;
-  same(L.decodeState(JSON.stringify(old)), start);
-  for (const change of [{ plans: { A: ['NOPE'], B: [] } }, { doses: { A_SKIP: { sets: 3, amount: 9999 } } }, { next: 'C' }]) {
-    throws(() => L.decodeState(JSON.stringify(L.withPlyo(plyo, change))));
-  }
-};
 
-const moves = await (await fetch('../site/moves/plyo-moves.json')).json();
+/** What the app saved before trainings could hold any exercise. */
+const lift = (weightKg, sets = 5) => ({ weightKg, sets, reps: 5 });
+const old = {
+  version: 1,
+  nextTraining: 'B',
+  settings: { SQUAT: lift(72.5), BENCH_PRESS: lift(50), ROW: lift(40), DEADLIFT: lift(90, 1), SHOULDER_PRESS: lift(30) },
+  active: null,
+  history: [
+    { training: 'A', finishedAt: 1000, exercises: [{ exercise: 'SQUAT', weightKg: 70, reps: 5, sets: ['DONE', 'DONE'] }] },
+    { training: 'A', finishedAt: 3000, exercises: [{ exercise: 'SQUAT', weightKg: 72.5, reps: 5, sets: ['DONE', 'FAILED'] }] },
+  ],
+  restSeconds: 150,
+  restEndsAt: null,
+  barKg: 15,
+  plates: [20, 10],
+  plyo: {
+    plans: { A: ['POGO_JUMPS', 'A_SKIP'], B: ['BOX_JUMP'] },
+    doses: { A_SKIP: { sets: 4, amount: 25 } },
+    next: 'B',
+    active: null,
+    history: [{ day: 'A', finishedAt: 2000, exercises: [{ exercise: 'A_SKIP', amount: 25, sets: ['DONE', 'PENDING'] }] }],
+    restSeconds: 60,
+  },
+};
+const read = (data) => L.decodeState(JSON.stringify(data), 5000);
+tests['older data keeps everything, with plyo as Training C and D'] = () => {
+  const state = read(old);
+  same([state.version, state.count, state.next], [2, 4, 'B']);
+  same(state.plans, {
+    A: ['SQUAT', 'BENCH_PRESS', 'ROW'],
+    B: ['SQUAT', 'DEADLIFT', 'SHOULDER_PRESS'],
+    C: ['POGO_JUMPS', 'A_SKIP'],
+    D: ['BOX_JUMP'],
+  });
+  same(L.settingsFor(state, 'SQUAT'), { weightKg: 72.5, sets: 5, amount: 5 });
+  same(L.settingsFor(state, 'A_SKIP'), { weightKg: null, sets: 4, amount: 25 });
+  same([state.restSeconds, state.lightRestSeconds, state.barKg, state.plates], [150, 60, 15, [20, 10]]);
+  same(state.history.map((w) => [w.label, w.finishedAt]), [['Training A', 1000], ['Plyo A', 2000], ['Training A', 3000]]);
+  same(state.history[1].exercises, [{ exercise: 'A_SKIP', weightKg: null, amount: 25, sets: ['DONE', 'PENDING'] }]);
+  same(L.decodeState(L.encodeState(state)), state);
+  // The failure before the change still counts.
+  same(L.failureCount({ ...state.history[2].exercises[0] }, state.history), 2);
+};
+tests['older data without plyo keeps two trainings'] = () => {
+  const { plyo, restSeconds, restEndsAt, barKg, plates, ...oldest } = old;
+  const state = read(oldest);
+  same([state.count, state.plans.C, state.restSeconds, state.lightRestSeconds], [2, [], 180, 90]);
+  same(state.plates, L.PLATE_SIZES_KG);
+  const onlyB = read({ ...old, plyo: { ...plyo, plans: { A: [], B: ['BOX_JUMP'] } } });
+  same([onlyB.count, onlyB.plans.C, onlyB.plans.D], [3, ['BOX_JUMP'], []]);
+};
+tests['older trainings in progress are kept'] = () => {
+  const active = { training: 'B', finishedAt: null, exercises: [{ exercise: 'DEADLIFT', weightKg: 90, reps: 5, sets: ['PENDING'] }] };
+  const jumping = { day: 'B', finishedAt: null, exercises: [{ exercise: 'BOX_JUMP', amount: 5, sets: ['DONE', 'PENDING'] }] };
+  const plyo = { ...old.plyo, active: jumping };
+  same([read({ ...old, active }).active.label, read({ ...old, active }).active.exercises[0].amount], ['Training B', 5]);
+  same([read({ ...old, plyo }).active.label, read({ ...old, plyo }).active.training], ['Plyo B', 'D']);
+  // Only one can be in progress now, so the plyo one is saved with the sets that were done.
+  const both = read({ ...old, active, plyo });
+  same([both.active.label, both.history.at(-1).label, both.history.at(-1).finishedAt], ['Training B', 'Plyo B', 5000]);
+};
+const moves = await (await fetch('../site/moves/moves.json')).json();
 tests['figures keep their feet on the ground and their legs in one piece'] = () => {
-  same(Object.keys(moves), Object.keys(PLYO_EXERCISES));
+  same(Object.keys(moves), Object.keys(EXERCISES));
   const problems = new Set();
   for (const [name, move] of Object.entries(moves)) {
     if (!move.rise) same([name, (move.travel ?? 0) % MARK_SPACING], [name, 0]);
@@ -218,6 +286,13 @@ tests['figures keep their feet on the ground and their legs in one piece'] = () 
         const length = Math.hypot(hip[0] - ankle[0], hip[1] - ankle[1]);
         if (length > 64.5) report(`${side} leg ${length.toFixed(1)} long`);
       }
+      for (const side of ['near', 'far']) {
+        const [shoulder, , hand] = f[`${side}Arm`];
+        const length = Math.hypot(shoulder[0] - hand[0], shoulder[1] - hand[1]);
+        if (length > 42) report(`${side} arm ${length.toFixed(1)} long`);
+        if (hand[1] < 2 && !move.rise) report(`${side} hand too low`);
+      }
+      if (f.head[1] < HEAD_RADIUS - 1 && !move.rise) report('head too low');
       const highest = Math.max(f.head[1] + HEAD_RADIUS, f.nearArm[2][1] + 3, f.farArm[2][1] + 3);
       if (highest > move.height) report(`needs ${highest.toFixed(0)} height`);
     }
@@ -234,28 +309,33 @@ tests['figures repeat without a jump'] = () => {
 };
 
 tests['data survives saving and loading'] = () => {
-  const state = L.tapSet(L.startWorkout(train(start, 'ROW')), 'DEADLIFT', 0, 5);
+  const state = L.tapSet(L.startWorkout(train(mixed, 'SQUAT')), 'ROW', 0, 5);
   same(L.decodeState(L.encodeState(state)), state);
 };
-tests['older files without timer and plates load'] = () => {
-  const { restSeconds, restEndsAt, barKg, plates, ...old } = train(start);
-  same(L.decodeState(JSON.stringify(old)), train(start));
-};
 tests['wrong files are refused'] = () => {
-  const good = train(start);
+  const good = train(mixed);
   const bad = [
     'hello',
     '[]',
     '{}',
-    JSON.stringify({ ...good, nextTraining: 'C' }),
-    JSON.stringify({ ...good, history: [{ training: 'A' }] }),
-    JSON.stringify({ ...good, plates: [3] }),
-    JSON.stringify(L.withSettings(good, 'ROW', { weightKg: '60' })),
-    JSON.stringify(L.withSettings(good, 'ROW', { sets: 1000000 })),
+    ...[
+      { ...good, version: 3 },
+      { ...good, next: 'E' },
+      { ...good, count: 5 },
+      { ...good, plans: { ...good.plans, D: ['NOPE'] } },
+      { ...good, plans: { ...good.plans, D: ['PLANK', 'PLANK'] } },
+      { ...good, history: [{ training: 'A' }] },
+      { ...good, plates: [3] },
+      L.withSettings(good, 'ROW', { weightKg: '60' }),
+      L.withSettings(good, 'ROW', { sets: 1000000 }),
+      L.withSettings(good, 'PLANK', { weightKg: 20 }),
+      L.withSettings(good, 'PLANK', { amount: 9999 }),
+      { ...old, nextTraining: 'C' },
+      { ...old, settings: { ...old.settings, ROW: { weightKg: 40 } } },
+    ].map((state) => JSON.stringify(state)),
   ];
   bad.forEach((text) => throws(() => L.decodeState(text)));
 };
-
 const lines = Object.entries(tests).map(([name, run]) => {
   try {
     run();
